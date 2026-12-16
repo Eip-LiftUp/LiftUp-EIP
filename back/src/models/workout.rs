@@ -4,6 +4,8 @@ use sqlx::FromRow;
 use uuid::Uuid;
 use validator::Validate;
 
+use crate::models::patch;
+
 /// Weight unit enum
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, sqlx::Type)]
 #[sqlx(type_name = "varchar", rename_all = "lowercase")]
@@ -96,16 +98,23 @@ pub struct CreateWorkoutRequest {
 }
 
 /// DTO for updating a workout. Every field is optional; a given field has the
-/// same bounds as in [`CreateWorkoutRequest`].
+/// same bounds as in [`CreateWorkoutRequest`]. An absent field is kept; `null`
+/// clears `durationMinutes` and `notes`, and is refused (`422`) on the other
+/// fields, which cannot be empty. See [`crate::models::patch`].
 #[derive(Debug, Deserialize, Validate)]
 #[serde(rename_all = "camelCase")]
 pub struct UpdateWorkoutRequest {
+    #[serde(default, deserialize_with = "patch::non_null")]
     #[validate(length(min = 1, max = 255, message = "Workout name must be between 1 and 255 characters"))]
     pub name: Option<String>,
+    #[serde(default, deserialize_with = "patch::non_null")]
     pub workout_date: Option<NaiveDate>,
+    #[serde(default, deserialize_with = "patch::nullable")]
     #[validate(range(min = 1, max = 600, message = "Duration must be between 1 and 600 minutes"))]
-    pub duration_minutes: Option<i32>,
-    pub notes: Option<String>,
+    pub duration_minutes: Option<Option<i32>>,
+    #[serde(default, deserialize_with = "patch::nullable")]
+    pub notes: Option<Option<String>>,
+    #[serde(default, deserialize_with = "patch::non_null")]
     pub is_completed: Option<bool>,
     /// `updatedAt` of the version the edit was made on. If the workout changed
     /// since (its `updatedAt` is later), the update is refused with `409`.
@@ -145,33 +154,47 @@ pub struct CreateExerciseRequest {
 }
 
 /// DTO for updating an exercise. Every field is optional; a given field has the
-/// same bounds as in [`CreateExerciseRequest`].
+/// same bounds as in [`CreateExerciseRequest`]. An absent field is kept; `null`
+/// clears `weight`, `notes`, `setsData` and `catalogId`, and is refused (`422`)
+/// on the other fields, which cannot be empty. See [`crate::models::patch`].
 #[derive(Debug, Deserialize, Validate)]
 #[serde(rename_all = "camelCase")]
 pub struct UpdateExerciseRequest {
+    #[serde(default, deserialize_with = "patch::non_null")]
     #[validate(length(min = 1, max = 255, message = "Exercise name must be between 1 and 255 characters"))]
     pub exercise_name: Option<String>,
+    #[serde(default, deserialize_with = "patch::non_null")]
     #[validate(range(min = 1, max = 100, message = "Sets must be between 1 and 100"))]
     pub sets: Option<i32>,
+    #[serde(default, deserialize_with = "patch::non_null")]
     #[validate(range(min = 1, max = 1000, message = "Reps must be between 1 and 1000"))]
     pub reps: Option<i32>,
+    /// `null` for a bodyweight exercise.
+    #[serde(default, deserialize_with = "patch::nullable")]
     #[validate(range(min = 0.0, max = 9999.99, message = "Weight must be between 0 and 9999.99"))]
-    pub weight: Option<f64>,
+    pub weight: Option<Option<f64>>,
+    #[serde(default, deserialize_with = "patch::non_null")]
     pub weight_unit: Option<WeightUnit>,
+    #[serde(default, deserialize_with = "patch::non_null")]
     pub order_index: Option<i32>,
-    pub notes: Option<String>,
+    #[serde(default, deserialize_with = "patch::nullable")]
+    pub notes: Option<Option<String>>,
+    #[serde(default, deserialize_with = "patch::non_null")]
     pub is_completed: Option<bool>,
     /// Per-set details. Its schema is checked twice: by serde (a wrong shape, type or
     /// unknown field is rejected with `422` by the `Json` extractor) and by `validate`
     /// (bounds of each set, at most 100 sets).
+    #[serde(default, deserialize_with = "patch::nullable")]
     #[validate(length(max = 100, message = "At most 100 sets"), nested)]
-    pub sets_data: Option<Vec<SetData>>,
+    pub sets_data: Option<Option<Vec<SetData>>>,
     /// `updatedAt` of the version the edit was made on. If the exercise changed
     /// since (its `updatedAt` is later), the update is refused with `409`.
     pub base_updated_at: Option<DateTime<Utc>>,
-    /// New catalog exercise. When omitted but `exercise_name` changes, the link is
-    /// found again from the new name (empty if it matches no catalog entry).
-    pub catalog_id: Option<Uuid>,
+    /// New catalog exercise; `null` unlinks it. When omitted but `exercise_name`
+    /// changes, the link is found again from the new name (empty if it matches no
+    /// catalog entry).
+    #[serde(default, deserialize_with = "patch::nullable")]
+    pub catalog_id: Option<Option<Uuid>>,
 }
 
 /// One set of an exercise, as stored in `exercises.sets_data` (camelCase JSON):

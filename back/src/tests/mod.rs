@@ -13,6 +13,7 @@ mod e2e;
 mod email_case;
 mod exercise_catalog;
 mod http;
+mod patch_null;
 mod program_endpoint;
 mod program_repository;
 mod program_start;

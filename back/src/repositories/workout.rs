@@ -27,6 +27,20 @@ fn map_create_workout_error(e: sqlx::Error, user_id: Uuid) -> AppError {
     }
 }
 
+/// Maps an error of an `INSERT` / `UPDATE` on `exercises`: an unknown `catalog_id`
+/// (foreign key `exercises_catalog_id_fkey`) is a client error (422), anything
+/// else an internal one.
+fn map_exercise_write_error(e: sqlx::Error, action: &str) -> AppError {
+    let unknown_catalog = e.as_database_error().is_some_and(|db_err| {
+        db_err.is_foreign_key_violation() && db_err.constraint() == Some("exercises_catalog_id_fkey")
+    });
+    if unknown_catalog {
+        AppError::Validation("catalogId does not match any exercise of the catalog".to_string())
+    } else {
+        AppError::Internal(format!("Failed to {action}: {e}"))
+    }
+}
+
 /// Value stored in `exercises.weight_unit` (`kg` or `lbs`).
 fn weight_unit_str(unit: &WeightUnit) -> &'static str {
     match unit {
@@ -122,10 +136,11 @@ impl WorkoutRepository {
 
         let mut exercises = Vec::with_capacity(day.exercises.len());
         for (order_index, exercise) in (0_i32..).zip(&day.exercises) {
+            // The program only has names: the catalog link is found from them.
             let created = sqlx::query_as::<_, Exercise>(
                 r#"
-                INSERT INTO exercises (workout_id, exercise_name, sets, reps, weight, weight_unit, order_index)
-                VALUES ($1, $2, $3, $4, $5, $6, $7)
+                INSERT INTO exercises (workout_id, exercise_name, sets, reps, weight, weight_unit, order_index, catalog_id)
+                VALUES ($1, $2, $3, $4, $5, $6, $7, match_exercise_catalog($2))
                 RETURNING *
                 "#,
             )
@@ -249,10 +264,14 @@ impl WorkoutRepository {
     ) -> AppResult<Option<Exercise>> {
         let weight_unit = req.weight_unit.as_ref().map(|u| format!("{:?}", u).to_lowercase()).unwrap_or_else(|| "kg".to_string());
 
+        // Without an explicit catalog id, the link is found from the name.
         let exercise = sqlx::query_as::<_, Exercise>(
             r#"
-            INSERT INTO exercises (id, workout_id, exercise_name, sets, reps, weight, weight_unit, order_index, notes)
-            VALUES (COALESCE($9, gen_random_uuid()), $1, $2, $3, $4, $5, $6, COALESCE($7, 0), $8)
+            INSERT INTO exercises (id, workout_id, exercise_name, sets, reps, weight, weight_unit, order_index, notes, catalog_id)
+            VALUES (
+                COALESCE($9, gen_random_uuid()), $1, $2, $3, $4, $5, $6, COALESCE($7, 0), $8,
+                COALESCE($10, match_exercise_catalog($2))
+            )
             ON CONFLICT (id) DO NOTHING
             RETURNING *
             "#,
@@ -266,9 +285,10 @@ impl WorkoutRepository {
         .bind(req.order_index)
         .bind(&req.notes)
         .bind(req.id)
+        .bind(req.catalog_id)
         .fetch_optional(&self.pool)
         .await
-        .map_err(|e| AppError::Internal(format!("Failed to create exercise: {}", e)))?;
+        .map_err(|e| map_exercise_write_error(e, "create exercise"))?;
 
         Ok(exercise)
     }
@@ -322,7 +342,13 @@ impl WorkoutRepository {
                 order_index = COALESCE($6, order_index),
                 notes = COALESCE($7, notes),
                 is_completed = COALESCE($8, is_completed),
-                sets_data = COALESCE($9, sets_data)
+                sets_data = COALESCE($9, sets_data),
+                -- An explicit catalog id wins; a new name alone is matched again.
+                catalog_id = CASE
+                    WHEN $12::uuid IS NOT NULL THEN $12
+                    WHEN $1::text IS NOT NULL THEN match_exercise_catalog($1)
+                    ELSE catalog_id
+                END
             WHERE id = $10
               AND ($11::timestamptz IS NULL OR updated_at <= $11)
             RETURNING *
@@ -340,9 +366,10 @@ impl WorkoutRepository {
         .bind(req.sets_data.as_ref().map(sqlx::types::Json))
         .bind(exercise_id)
         .bind(req.base_updated_at)
+        .bind(req.catalog_id)
         .fetch_optional(&self.pool)
         .await
-        .map_err(|e| AppError::Internal(format!("Failed to update exercise: {}", e)))?;
+        .map_err(|e| map_exercise_write_error(e, "update exercise"))?;
 
         Ok(exercise)
     }

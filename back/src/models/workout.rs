@@ -63,6 +63,8 @@ pub struct Exercise {
     pub created_at: DateTime<Utc>,
     /// Last modification (database trigger); the version checked by `baseUpdatedAt`.
     pub updated_at: DateTime<Utc>,
+    /// Catalog exercise (`exercise_catalog.id`); `None` when the name matches no catalog entry.
+    pub catalog_id: Option<Uuid>,
 }
 
 // ==================== DTOs ====================
@@ -118,6 +120,10 @@ pub struct CreateExerciseRequest {
     /// with the same id returns the existing exercise instead of a duplicate.
     pub id: Option<Uuid>,
 
+    /// Catalog exercise (`GET /exercises`). When omitted, it is found from
+    /// `exercise_name` (case-insensitive, aliases included), or left empty.
+    pub catalog_id: Option<Uuid>,
+
     #[validate(length(min = 1, max = 255, message = "Exercise name must be between 1 and 255 characters"))]
     pub exercise_name: String,
     
@@ -163,6 +169,9 @@ pub struct UpdateExerciseRequest {
     /// `updatedAt` of the version the edit was made on. If the exercise changed
     /// since (its `updatedAt` is later), the update is refused with `409`.
     pub base_updated_at: Option<DateTime<Utc>>,
+    /// New catalog exercise. When omitted but `exercise_name` changes, the link is
+    /// found again from the new name (empty if it matches no catalog entry).
+    pub catalog_id: Option<Uuid>,
 }
 
 /// One set of an exercise, as stored in `exercises.sets_data` (camelCase JSON):
@@ -245,6 +254,8 @@ pub struct ExerciseResponse {
     pub created_at: DateTime<Utc>,
     /// Last change of the exercise: the version to send as `baseUpdatedAt`.
     pub updated_at: DateTime<Utc>,
+    /// Catalog exercise (`GET /exercises`); `null` when the name matches no catalog entry.
+    pub catalog_id: Option<Uuid>,
 }
 
 impl From<Exercise> for ExerciseResponse {
@@ -263,6 +274,7 @@ impl From<Exercise> for ExerciseResponse {
             sets_data: e.sets_data,
             created_at: e.created_at,
             updated_at: e.updated_at,
+            catalog_id: e.catalog_id,
         }
     }
 }

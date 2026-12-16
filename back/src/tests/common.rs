@@ -13,13 +13,13 @@ use crate::{
     config::JwtConfig,
     models::user::{CreateUserRequest, User},
     repositories::{
-        analysis::AnalysisRepository, program::ProgramRepository, user::UserRepository,
-        workout::WorkoutRepository,
+        analysis::AnalysisRepository, exercise_catalog::ExerciseCatalogRepository,
+        program::ProgramRepository, user::UserRepository, workout::WorkoutRepository,
     },
     routes,
     services::{
-        analysis::AnalysisService, program::ProgramService, user::UserService,
-        workout::WorkoutService,
+        analysis::AnalysisService, exercise_catalog::ExerciseCatalogService,
+        program::ProgramService, user::UserService, workout::WorkoutService,
     },
     AppState,
 };
@@ -50,6 +50,8 @@ pub fn build_test_state_with_ai(pool: PgPool, ai_service_url: String, ai_timeout
     let user_service = Arc::new(UserService::new(UserRepository::new(pool.clone())));
     let workout_service = Arc::new(WorkoutService::new(WorkoutRepository::new(pool.clone())));
     let analysis_service = Arc::new(AnalysisService::new(AnalysisRepository::new(pool.clone())));
+    let exercise_catalog_service =
+        Arc::new(ExerciseCatalogService::new(ExerciseCatalogRepository::new(pool.clone())));
     let program_service = Arc::new(
         ProgramService::new(
             ai_service_url.clone(),
@@ -67,6 +69,7 @@ pub fn build_test_state_with_ai(pool: PgPool, ai_service_url: String, ai_timeout
         workout_service,
         program_service,
         analysis_service,
+        exercise_catalog_service,
         ai_service_url: Arc::new(ai_service_url),
         analysis_client: reqwest::Client::new(),
     }

@@ -347,7 +347,7 @@ mod tests {
             { "setNumber": 2, "reps": 0, "weight": null, "isCompleted": false },
         ]}))
         .unwrap();
-        assert_eq!(req.sets_data.unwrap().len(), 2);
+        assert_eq!(req.sets_data.flatten().unwrap().len(), 2);
     }
 
     /// Given a sets_data with a wrong shape, type, unknown field or bound, then it is rejected.

@@ -304,7 +304,7 @@ impl ProgramService {
         Ok(program)
     }
 
-    /// Calls the ML engine. Isolated here because the ML contract is PROVISIONAL.
+    /// Calls the ML engine. The contract is frozen in docs/program_generation/API_CONTRACT.md §3.
     ///
     /// # Errors
     /// Returns an [`MlError`] on timeout, connection failure, non-2xx status

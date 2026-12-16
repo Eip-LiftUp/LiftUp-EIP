@@ -1,7 +1,7 @@
 # Étude de marché et justification des réseaux sociaux — LiftUp
 
 > **Statut : étude documentaire initiale, à compléter par une enquête terrain et un benchmark de contenus.**  
-> Date de rédaction : 19 octobre 2026.
+> Date de rédaction : 19 octobre 2026. Mise à jour : 23 novembre 2026 (alignement sur la roadmap v2 : canaux ouverts Instagram et TikTok).
 
 ## 1. Objectif
 
@@ -61,7 +61,7 @@ Source : [HubSpot, 3 Short-Form Video Trends Marketers Should Watch in 2025](htt
 
 ### Décision recommandée
 
-Commencer par **Instagram comme canal principal**, et utiliser LinkedIn pour les actualités du projet et le recrutement dans les réseaux étudiants/professionnels. Réutiliser les meilleurs Reels sur TikTok ou YouTube Shorts uniquement si la capacité de production le permet.
+Canaux retenus (roadmap v2) : **Instagram comme canal principal** et **TikTok** pour réutiliser les meilleurs Reels et vidéos courtes. LinkedIn reste possible pour les actualités du projet et le recrutement dans les réseaux étudiants/professionnels, mais ne fait pas partie des deux canaux retenus.
 
 Ce choix est une décision de test à faible coût, et non l'affirmation qu'Instagram est nécessairement le meilleur réseau pour toutes les audiences. Après quatre semaines de publication, l'équipe devra comparer les résultats par canal et décider de maintenir, renforcer ou arrêter chaque expérimentation.
 

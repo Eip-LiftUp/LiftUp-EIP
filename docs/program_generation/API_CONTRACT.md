@@ -54,37 +54,67 @@ envoie à la génération".
 
 ---
 
-## 3. Entrée réelle envoyée au moteur ML (Rust → Python)
-
-Le Rust assemble cette requête à partir de la table `users` — tous ces champs
-existent déjà grâce au formulaire d'onboarding (migrations `0006`/`0007`) :
+## 3. Contrat Rust → Python (figé, #98)
 
 ```
-POST http://ai-service:8000/api/v1/program/generate
+POST {AI_SERVICE_URL}/api/v1/program/generate
 ```
+
+Le Rust construit la requête depuis la table `users`. Les champs sont en
+snake_case, comme le reste du service Python. Ils sont tous envoyés, à `null`
+quand le profil ne les a pas.
 
 ```json
 {
-  "age": 25,
-  "heightCm": 178,
-  "weightKg": 72.5,
-  "fitnessLevel": "beginner",
-  "activityFrequency": "moderate",
-  "hasInjuries": true,
-  "injuredZones": ["Épaules"],
-  "trainingFocus": ["Dos", "Jambes"],
-  "fitnessGoals": "La prise de masse"
+  "fitness_level": "beginner",
+  "fitness_goals": "La prise de masse",
+  "height_cm": 178,
+  "weight_kg": 72.5,
+  "injured_zones": ["Épaules"],
+  "activity_frequency": "moderate",
+  "training_focus": ["Dos", "Force"]
 }
 ```
 
-- `age` : calculé côté Rust depuis `birth_date` (pas stocké tel quel en base).
-- Tous les autres champs : copie directe des colonnes `users`.
-- Nommage `/api/v1/program/*` : suit la convention déjà en place pour
-  `/api/v1/video/*` côté service Python.
+| Champ | Utilisation par le moteur v1 |
+|---|---|
+| `fitness_level` (obligatoire) | Volume, charges, exercices autorisés (tractions et soulevé de terre à partir d'`intermediate`) |
+| `activity_frequency` | Séances par semaine : 2 (`sedentary`), 3 (`light`, `moderate`, absent), 4 (`active`), 5 (`very_active`), plafonné par le niveau (3 / 4 / 5) |
+| `training_focus`, `fitness_goals` | Objectif : force (5 reps), perte de poids / cardio (15 reps), sinon prise de masse (10 reps). Un groupe musculaire ciblé (`Pectoraux`, `Dos`, `Jambes`, `Épaules`, `Bras`) a une série de plus |
+| `injured_zones` | Libellés de l'app (`Épaules`, `Genoux`…) : un exercice qui sollicite une zone blessée est remplacé par une alternative, ou retiré |
+| `weight_kg` | Charges indicatives, arrondies à 2,5 kg. `null` si le poids est inconnu |
+| `height_cm` | Reçu, pas encore utilisé |
 
-*(Point à valider avec ML : est-ce que ces 8 champs suffisent pour une v1 du
-moteur, ou faut-il en ajouter / en retirer ? Le moteur lui-même n'est pas encore
-ticketé — cette liste est une proposition de point de départ, pas une contrainte.)*
+Le Python ignore les champs inconnus, donc le Rust peut envoyer un nouveau champ
+avant que le moteur l'utilise.
+
+Réponse (200) : une semaine de séances. Le Rust ajoute `generatedAt` et `source`.
+
+```json
+{
+  "workouts": [
+    {
+      "name": "Full body A",
+      "exercises": [
+        { "exercise_name": "Squat", "sets": 3, "reps": 10, "weight": 35.0, "weight_unit": "kg" }
+      ]
+    }
+  ]
+}
+```
+
+Les noms d'exercices sont ceux du catalogue backend (`GET /exercises`), donc les
+séances créées depuis le programme y sont liées.
+
+Un corps invalide renvoie 422. Le Rust traite toute erreur (422, 5xx, timeout)
+comme une panne : il sert alors le programme en cache, ou renvoie 503.
+
+Le moteur v1 est à base de règles et déterministe : un même profil donne le même
+programme (`server/app/services/program_generator.py`). Un modèle appris pourra
+le remplacer sans changer ce contrat.
+
+Code : `server/app/models/program.py` côté Python, `MlProgramRequest` dans
+`back/src/services/program.rs` côté Rust. Les deux se modifient ensemble.
 
 ---
 
@@ -170,6 +200,6 @@ lecture). `UNIQUE` sur `user_id` = upsert à chaque génération réussie.
 ## 6. Ce qui reste à trancher avant implémentation
 
 - [ ] Chemin `/users/:user_id/workouts/program` vs `/workouts/program` (backend)
-- [ ] Les 8 champs du §3 suffisent-ils pour le moteur v1 ? (ML)
-- [ ] Poids chiffrés dès la v1 du moteur, ou sets/reps seulement ? (ML)
+- [x] Champs envoyés au moteur v1 : voir §3, figé dans #98 (ML)
+- [x] Poids chiffrés dès la v1 du moteur, quand le poids de corps est connu (ML)
 - [ ] Un programme en cache par utilisateur, ou historique ? (backend)

@@ -7,10 +7,18 @@
 
 mod access_control;
 mod analysis;
+mod analysis_history;
 mod common;
 mod e2e;
+mod email_case;
+mod exercise_catalog;
 mod http;
+mod patch_null;
 mod program_endpoint;
 mod program_repository;
+mod program_start;
+mod stats;
+mod sync_support;
 mod user_service;
 mod workout_service;
+mod workout_validation;

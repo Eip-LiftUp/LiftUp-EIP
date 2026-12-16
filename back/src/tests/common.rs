@@ -12,14 +12,23 @@ use crate::{
     auth::jwt::create_token,
     config::JwtConfig,
     models::user::{CreateUserRequest, User},
-    repositories::{program::ProgramRepository, user::UserRepository, workout::WorkoutRepository},
+    repositories::{
+        analysis::AnalysisRepository, exercise_catalog::ExerciseCatalogRepository,
+        program::ProgramRepository, user::UserRepository, workout::WorkoutRepository,
+    },
     routes,
-    services::{program::ProgramService, user::UserService, workout::WorkoutService},
+    services::{
+        analysis::AnalysisService, exercise_catalog::ExerciseCatalogService,
+        program::ProgramService, user::UserService, workout::WorkoutService,
+    },
     AppState,
 };
 
 /// Password used by [`register_user`].
 pub const TEST_PASSWORD: &str = "password123";
+
+/// `PROGRAM_CACHE_TTL_DAYS` of the test state (the production default).
+pub const TEST_PROGRAM_CACHE_TTL_DAYS: u32 = 7;
 
 /// JWT settings used by the tests (secret of 32 characters, 7 days).
 pub fn test_jwt_config() -> JwtConfig {
@@ -43,12 +52,17 @@ pub fn build_test_state_with_ai(pool: PgPool, ai_service_url: String, ai_timeout
     // shares the same connections instead of opening new ones.
     let user_service = Arc::new(UserService::new(UserRepository::new(pool.clone())));
     let workout_service = Arc::new(WorkoutService::new(WorkoutRepository::new(pool.clone())));
+    let analysis_service = Arc::new(AnalysisService::new(AnalysisRepository::new(pool.clone())));
+    let exercise_catalog_service =
+        Arc::new(ExerciseCatalogService::new(ExerciseCatalogRepository::new(pool.clone())));
     let program_service = Arc::new(
         ProgramService::new(
             ai_service_url.clone(),
             ai_timeout,
+            TEST_PROGRAM_CACHE_TTL_DAYS,
             UserRepository::new(pool.clone()),
-            ProgramRepository::new(pool),
+            ProgramRepository::new(pool.clone()),
+            WorkoutRepository::new(pool),
         )
         .unwrap(),
     );
@@ -58,6 +72,8 @@ pub fn build_test_state_with_ai(pool: PgPool, ai_service_url: String, ai_timeout
         user_service,
         workout_service,
         program_service,
+        analysis_service,
+        exercise_catalog_service,
         ai_service_url: Arc::new(ai_service_url),
         analysis_client: reqwest::Client::new(),
     }

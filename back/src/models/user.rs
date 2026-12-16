@@ -4,6 +4,16 @@ use sqlx::FromRow;
 use uuid::Uuid;
 use validator::Validate;
 
+use crate::models::patch;
+
+/// Normalizes an email address: surrounding whitespace removed, lowercase.
+///
+/// Emails are stored and looked up in this form, so `Alice@x.com` and
+/// `alice@x.com` are the same account (unique index on `LOWER(email)`).
+pub fn normalize_email(email: &str) -> String {
+    email.trim().to_lowercase()
+}
+
 /// Fitness level of a user.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, sqlx::Type)]
 #[sqlx(type_name = "varchar", rename_all = "lowercase")]
@@ -128,35 +138,51 @@ pub struct LoginResponse {
     pub onboarding_completed: bool,
 }
 
-/// DTO — payload for updating user profile
+/// DTO — payload for updating user profile.
+///
+/// An absent field is kept. On a nullable column (`Option<Option<T>>`), `null`
+/// clears the value; on `fitnessLevel` and `onboardingCompleted` (NOT NULL), `null`
+/// is refused with `422`. See [`crate::models::patch`].
 #[derive(Debug, Deserialize, Validate)]
 #[serde(rename_all = "camelCase")]
 pub struct UpdateUserRequest {
-    pub display_name: Option<String>,
+    #[serde(default, deserialize_with = "patch::nullable")]
+    pub display_name: Option<Option<String>>,
 
-    pub birth_date: Option<NaiveDate>,
+    #[serde(default, deserialize_with = "patch::nullable")]
+    pub birth_date: Option<Option<NaiveDate>>,
 
+    #[serde(default, deserialize_with = "patch::nullable")]
     #[validate(range(min = 1, max = 299, message = "Height must be between 1 and 299 cm"))]
-    pub height_cm: Option<i16>,
+    pub height_cm: Option<Option<i16>>,
 
+    #[serde(default, deserialize_with = "patch::nullable")]
     #[validate(range(min = 1.0, max = 699.0, message = "Weight must be between 1 and 699 kg"))]
-    pub weight_kg: Option<f64>,
+    pub weight_kg: Option<Option<f64>>,
 
+    #[serde(default, deserialize_with = "patch::non_null")]
     pub fitness_level: Option<FitnessLevel>,
 
-    pub fitness_goals: Option<String>,
+    #[serde(default, deserialize_with = "patch::nullable")]
+    pub fitness_goals: Option<Option<String>>,
 
-    pub activity_frequency: Option<ActivityFrequency>,
+    #[serde(default, deserialize_with = "patch::nullable")]
+    pub activity_frequency: Option<Option<ActivityFrequency>>,
 
-    pub has_injuries: Option<bool>,
+    #[serde(default, deserialize_with = "patch::nullable")]
+    pub has_injuries: Option<Option<bool>>,
 
+    #[serde(default, deserialize_with = "patch::nullable")]
     #[validate(length(max = 5000, message = "Medical notes must be at most 5000 characters"))]
-    pub medical_notes: Option<String>,
+    pub medical_notes: Option<Option<String>>,
 
-    pub injured_zones: Option<Vec<String>>,
+    #[serde(default, deserialize_with = "patch::nullable")]
+    pub injured_zones: Option<Option<Vec<String>>>,
 
-    pub training_focus: Option<Vec<String>>,
+    #[serde(default, deserialize_with = "patch::nullable")]
+    pub training_focus: Option<Option<Vec<String>>>,
 
+    #[serde(default, deserialize_with = "patch::non_null")]
     pub onboarding_completed: Option<bool>,
 }
 
@@ -284,7 +310,41 @@ mod tests {
     fn update_request_is_camel_case() {
         let req: UpdateUserRequest =
             serde_json::from_value(serde_json::json!({ "displayName": "Alice", "heightCm": 170 })).unwrap();
-        assert_eq!(req.display_name.as_deref(), Some("Alice"));
-        assert_eq!(req.height_cm, Some(170));
+        assert_eq!(req.display_name, Some(Some("Alice".to_string())));
+        assert_eq!(req.height_cm, Some(Some(170)));
+    }
+
+    /// Given an out-of-range height or weight, when an update is validated, then it is
+    /// rejected; `null` (clearing) passes validation.
+    #[test]
+    fn update_request_validates_values_but_not_nulls() {
+        for (body, ok) in [
+            (serde_json::json!({ "heightCm": 0 }), false),
+            (serde_json::json!({ "weightKg": 700.0 }), false),
+            (serde_json::json!({ "medicalNotes": "x".repeat(5001) }), false),
+            (serde_json::json!({ "heightCm": null, "weightKg": null, "medicalNotes": null }), true),
+            (serde_json::json!({ "heightCm": 180, "weightKg": 80.0 }), true),
+        ] {
+            let req: UpdateUserRequest = serde_json::from_value(body.clone()).unwrap();
+            assert_eq!(req.validate().is_ok(), ok, "{body}");
+        }
+    }
+
+    /// Given `null` on a NOT NULL field, when deserialized, then it is refused.
+    #[test]
+    fn update_request_refuses_null_on_not_null_fields() {
+        for body in [
+            serde_json::json!({ "fitnessLevel": null }),
+            serde_json::json!({ "onboardingCompleted": null }),
+        ] {
+            assert!(serde_json::from_value::<UpdateUserRequest>(body.clone()).is_err(), "{body}");
+        }
+    }
+
+    /// Given an email with spaces and capitals, when normalized, then it is trimmed and lowercase.
+    #[test]
+    fn normalize_email_trims_and_lowercases() {
+        assert_eq!(normalize_email("  Alice@Example.COM \n"), "alice@example.com");
+        assert_eq!(normalize_email("alice@example.com"), "alice@example.com");
     }
 }

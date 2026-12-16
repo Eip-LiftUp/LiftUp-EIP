@@ -6,9 +6,11 @@ use axum::{
 
 use crate::{
     handlers::{
-        analysis::{analyze_video, get_supported_exercises, ai_health_check},
+        analysis::{analyze_video, get_supported_exercises, get_user_analyses, ai_health_check},
+        exercise_catalog::list_exercises,
         health::health_check,
-        program::get_program,
+        program::{get_program, regenerate_program, start_program_day},
+        stats::get_user_stats,
         user::{create_user, get_user, login, update_user},
         workout::{
             create_workout, get_user_workouts, get_workout, update_workout, delete_workout,
@@ -38,7 +40,12 @@ use crate::{
 /// - `POST /users/:user_id/workouts/:workout_id/exercises` → [`add_exercise`]
 /// - `PATCH /users/:user_id/exercises/:exercise_id` → [`update_exercise`]
 /// - `DELETE /users/:user_id/exercises/:exercise_id` → [`delete_exercise`]
-/// - `GET  /workouts/program` → [`get_program`] (Bearer token required; ML engine with cache fallback)
+/// - `GET  /users/:user_id/analyses` → [`get_user_analyses`] (paginated history of the video analyses)
+/// - `GET  /exercises` → [`list_exercises`] (exercise catalog with muscle groups)
+/// - `GET  /users/:user_id/stats` → [`get_user_stats`] (weekly volume, records, streak, workout count)
+/// - `GET  /workouts/program` → [`get_program`] (Bearer token required; cached for `PROGRAM_CACHE_TTL_DAYS`)
+/// - `POST /workouts/program/regenerate` → [`regenerate_program`] (Bearer token required; forces a new program)
+/// - `POST /workouts/program/:index/start` → [`start_program_day`] (Bearer token required; workout from a program day)
 ///
 /// `POST /ai/analyze` accepts bodies up to `max_upload_bytes` (video upload); every other
 /// route keeps Axum's default limit (2 MB).
@@ -72,12 +79,17 @@ pub fn build_router(
         .route("/users/:user_id/exercises/:exercise_id", patch(update_exercise).delete(delete_exercise))
         // Program route
         .route("/workouts/program", get(get_program))
+        .route("/workouts/program/regenerate", post(regenerate_program))
+        .route("/workouts/program/:index/start", post(start_program_day))
         // AI Analysis routes (proxied to Python service)
         // `DefaultBodyLimit` is applied to this route only (the 2 MB default is too small for a video).
         .route(
             "/ai/analyze",
             post(analyze_video).layer(DefaultBodyLimit::max(max_upload_bytes)),
         )
+        .route("/users/:user_id/analyses", get(get_user_analyses))
+        .route("/exercises", get(list_exercises))
+        .route("/users/:user_id/stats", get(get_user_stats))
         .route("/ai/exercises", get(get_supported_exercises))
         .route("/ai/health", get(ai_health_check))
         .with_state(state))

@@ -46,6 +46,9 @@ const DEFAULT_AI_TIMEOUT_SECS: u64 = 5;
 /// `AI_TIMEOUT_SECS`: uploading and analysing a video takes time).
 const DEFAULT_AI_ANALYSIS_TIMEOUT_SECS: u64 = 120;
 
+/// Default age, in days, after which a cached program is generated again.
+const DEFAULT_PROGRAM_CACHE_TTL_DAYS: u64 = 7;
+
 /// Number of bytes in one megabyte (`MAX_UPLOAD_MB` is expressed in MB).
 const BYTES_PER_MB: u64 = 1024 * 1024;
 
@@ -71,6 +74,9 @@ pub struct Config {
     pub ai_timeout_secs: u64,
     /// Timeout of a video analysis call to the AI service, in seconds.
     pub ai_analysis_timeout_secs: u64,
+    /// Age, in days, after which `GET /workouts/program` stops serving the cached
+    /// program and generates a new one.
+    pub program_cache_ttl_days: u32,
     /// Maximum size of a video upload on `POST /ai/analyze`, in bytes (from `MAX_UPLOAD_MB`).
     pub max_upload_bytes: usize,
 }
@@ -108,6 +114,21 @@ fn mb_to_bytes(name: &str, mb: u64) -> anyhow::Result<usize> {
         .with_context(|| format!("{name} is too large"))
 }
 
+/// Parses `PROGRAM_CACHE_TTL_DAYS`: a positive number of days, at most 3650 (it is
+/// turned into an SQL interval, so it must stay a reasonable `i32`).
+///
+/// # Errors
+/// Returns an error if the value is not an integer between 1 and 3650.
+fn parse_program_cache_ttl_days(raw: Option<String>) -> anyhow::Result<u32> {
+    const NAME: &str = "PROGRAM_CACHE_TTL_DAYS";
+    let days = parse_positive_u64(NAME, raw, DEFAULT_PROGRAM_CACHE_TTL_DAYS)?;
+    if days > 3650 {
+        anyhow::bail!("{NAME} must be at most 3650 days");
+    }
+    // At most 3650, so it always fits.
+    Ok(u32::try_from(days)?)
+}
+
 impl Config {
     /// Load configuration from the environment (requires dotenvy to have loaded .env).
     ///
@@ -115,6 +136,7 @@ impl Config {
     /// Returns an error if `DATABASE_URL` is missing, if `JWT_SECRET` is missing or
     /// shorter than 32 characters, or if a numeric variable (`JWT_EXPIRATION_DAYS`,
     /// `LOGIN_RATE_LIMIT_PER_MINUTE`, `AI_TIMEOUT_SECS`, `AI_ANALYSIS_TIMEOUT_SECS`, `MAX_UPLOAD_MB`,
+    /// `PROGRAM_CACHE_TTL_DAYS`,
     /// ports, pool size) cannot be parsed or is not a positive integer.
     pub fn from_env() -> anyhow::Result<Self> {
         // No default value on purpose: a built-in secret would be public knowledge.
@@ -149,6 +171,8 @@ impl Config {
             DEFAULT_AI_ANALYSIS_TIMEOUT_SECS,
         )?;
 
+        let program_cache_ttl_days = parse_program_cache_ttl_days(env::var("PROGRAM_CACHE_TTL_DAYS").ok())?;
+
         let max_upload_mb =
             parse_positive_u64("MAX_UPLOAD_MB", env::var("MAX_UPLOAD_MB").ok(), DEFAULT_MAX_UPLOAD_MB)?;
         let max_upload_bytes = mb_to_bytes("MAX_UPLOAD_MB", max_upload_mb)?;
@@ -163,6 +187,7 @@ impl Config {
             ai_service_url,
             ai_timeout_secs,
             ai_analysis_timeout_secs,
+            program_cache_ttl_days,
             max_upload_bytes,
             server_host: env::var("SERVER_HOST").unwrap_or_else(|_| "127.0.0.1".to_string()),
             server_port: env::var("SERVER_PORT")
@@ -229,6 +254,18 @@ mod tests {
             let error = parse_positive_u64("MAX_UPLOAD_MB", Some(raw.to_string()), DEFAULT_MAX_UPLOAD_MB)
                 .unwrap_err();
             assert!(error.to_string().contains("MAX_UPLOAD_MB"), "{raw}: {error}");
+        }
+    }
+
+    /// Given no value, a valid one, or an invalid one, when `PROGRAM_CACHE_TTL_DAYS` is
+    /// parsed, then the default is 7 days and invalid values are refused with its name.
+    #[test]
+    fn program_cache_ttl_days_parsing() {
+        assert_eq!(parse_program_cache_ttl_days(None).unwrap(), 7);
+        assert_eq!(parse_program_cache_ttl_days(Some("30".to_string())).unwrap(), 30);
+        for raw in ["0", "-1", "abc", "3651"] {
+            let error = parse_program_cache_ttl_days(Some(raw.to_string())).unwrap_err();
+            assert!(error.to_string().contains("PROGRAM_CACHE_TTL_DAYS"), "{raw}: {error}");
         }
     }
 

@@ -29,8 +29,8 @@ async fn upsert_twice_keeps_one_row_with_last_program(pool: PgPool) {
     let user = register_user(&state, "alice@example.com", "alice").await;
     let repository = ProgramRepository::new(pool.clone());
 
-    let first = repository.upsert(user.id, &json!({ "version": 1 })).await.unwrap();
-    let second = repository.upsert(user.id, &json!({ "version": 2 })).await.unwrap();
+    let first = repository.upsert(user.id, &json!({ "version": 1 }), &json!({})).await.unwrap();
+    let second = repository.upsert(user.id, &json!({ "version": 2 }), &json!({})).await.unwrap();
 
     let rows: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM cached_programs WHERE user_id = $1")
         .bind(user.id)
@@ -61,7 +61,7 @@ async fn deleting_user_deletes_cached_program(pool: PgPool) {
     let state = build_test_state(pool.clone());
     let user = register_user(&state, "alice@example.com", "alice").await;
     let repository = ProgramRepository::new(pool.clone());
-    repository.upsert(user.id, &json!({ "version": 1 })).await.unwrap();
+    repository.upsert(user.id, &json!({ "version": 1 }), &json!({})).await.unwrap();
 
     sqlx::query("DELETE FROM users WHERE id = $1")
         .bind(user.id)

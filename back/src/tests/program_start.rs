@@ -32,7 +32,7 @@ async fn seed_program(pool: &PgPool, user_id: Uuid) {
             }
         ]
     });
-    ProgramRepository::new(pool.clone()).upsert(user_id, &program).await.unwrap();
+    ProgramRepository::new(pool.clone()).upsert(user_id, &program, &json!({})).await.unwrap();
 }
 
 /// Given a cached program, when the user starts day 0, then the answer is 201 with a

@@ -27,6 +27,9 @@ use crate::{
 /// Password used by [`register_user`].
 pub const TEST_PASSWORD: &str = "password123";
 
+/// `PROGRAM_CACHE_TTL_DAYS` of the test state (the production default).
+pub const TEST_PROGRAM_CACHE_TTL_DAYS: u32 = 7;
+
 /// JWT settings used by the tests (secret of 32 characters, 7 days).
 pub fn test_jwt_config() -> JwtConfig {
     JwtConfig {
@@ -56,6 +59,7 @@ pub fn build_test_state_with_ai(pool: PgPool, ai_service_url: String, ai_timeout
         ProgramService::new(
             ai_service_url.clone(),
             ai_timeout,
+            TEST_PROGRAM_CACHE_TTL_DAYS,
             UserRepository::new(pool.clone()),
             ProgramRepository::new(pool.clone()),
             WorkoutRepository::new(pool),

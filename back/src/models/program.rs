@@ -29,7 +29,7 @@ pub struct ProgramResponse {
 pub enum ProgramSource {
     /// Freshly produced by the ML engine.
     Generated,
-    /// Last known program, used when the engine is unavailable.
+    /// Last generated program, served while recent or when the engine is unavailable.
     Cache,
 }
 
@@ -61,8 +61,9 @@ pub struct ProgramExercise {
 
 /// A cached program, mapped 1-to-1 with the `cached_programs` table.
 ///
-/// One row per user: the last program known, used as a fallback when the AI
-/// service is unavailable.
+/// One row per user: the last program generated, served while it is recent and as
+/// a fallback when the AI service is unavailable. The `inputs_hash` column is not
+/// read here: it is only compared in SQL (`ProgramRepository::find_fresh`).
 #[derive(Debug, Clone, FromRow)]
 pub struct CachedProgram {
     /// Owner of the program.

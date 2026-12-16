@@ -83,6 +83,7 @@ async fn main() -> anyhow::Result<()> {
     let program_service = Arc::new(ProgramService::new(
         config.ai_service_url.clone(),
         Duration::from_secs(config.ai_timeout_secs),
+        config.program_cache_ttl_days,
         UserRepository::new(pool.clone()),
         ProgramRepository::new(pool.clone()),
         WorkoutRepository::new(pool.clone()),

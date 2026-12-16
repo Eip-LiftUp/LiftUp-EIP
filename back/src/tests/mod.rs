@@ -11,6 +11,7 @@ mod analysis_history;
 mod common;
 mod e2e;
 mod email_case;
+mod exercise_catalog;
 mod http;
 mod program_endpoint;
 mod program_repository;

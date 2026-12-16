@@ -32,16 +32,17 @@ use crate::{
 /// Maximum time allowed to open the TCP connection to the ML engine.
 const AI_CONNECT_TIMEOUT: Duration = Duration::from_secs(1);
 
-/// Path of the ML endpoint, appended to `AI_SERVICE_URL`.
-///
-/// PROVISIONAL: modelled on `/api/v1/video/*`, to be confirmed by the ML team.
+/// Path of the ML endpoint, appended to `AI_SERVICE_URL`
+/// (`server/app/api/endpoints/program.py`).
 const ML_GENERATE_PATH: &str = "/api/v1/program/generate";
 
 /// Body sent to the ML engine.
 ///
-/// PROVISIONAL: the contract is not frozen yet and must be validated by the ML
-/// team. Kept separate from [`ProgramResponse`] on purpose, so the public API
-/// does not change when the ML contract does.
+/// Contract with the Python service (`server/app/models/program.py`,
+/// `ProgramRequest`): snake_case, change both sides together. Unknown fields are
+/// ignored there, so a field can be added here first. Kept separate from
+/// [`ProgramResponse`] on purpose, so the public API does not change when the ML
+/// contract does.
 #[derive(Debug, Serialize)]
 struct MlProgramRequest {
     /// `beginner`, `intermediate` or `advanced`.
@@ -51,9 +52,13 @@ struct MlProgramRequest {
     weight_kg: Option<f64>,
     /// Health data: never log it.
     injured_zones: Option<Vec<String>>,
+    /// `sedentary` ... `very_active`: sets the number of sessions per week.
+    activity_frequency: Option<String>,
+    /// Labels of the app (`Force`, `Perte de poids`, `Dos`...): goal and focused muscles.
+    training_focus: Option<Vec<String>>,
 }
 
-/// Body returned by the ML engine. PROVISIONAL, see [`MlProgramRequest`].
+/// Body returned by the ML engine (`ProgramResponse` in `server/app/models/program.py`).
 ///
 /// It has no `generated_at` nor `source`: the backend adds them itself.
 #[derive(Debug, Deserialize)]
@@ -61,14 +66,14 @@ struct MlProgramResponse {
     workouts: Vec<MlWorkout>,
 }
 
-/// One workout in the ML response. PROVISIONAL.
+/// One workout in the ML response.
 #[derive(Debug, Deserialize)]
 struct MlWorkout {
     name: String,
     exercises: Vec<MlExercise>,
 }
 
-/// One exercise in the ML response. PROVISIONAL.
+/// One exercise in the ML response.
 #[derive(Debug, Deserialize)]
 struct MlExercise {
     exercise_name: String,
@@ -136,6 +141,8 @@ struct ProgramInputs<'a> {
     fitness_level: &'a str,
     fitness_goals: Option<&'a str>,
     injured_zones: Option<&'a [String]>,
+    activity_frequency: Option<&'a str>,
+    training_focus: Option<&'a [String]>,
 }
 
 /// Returns the [`ProgramInputs`] of `user` as JSON.
@@ -144,6 +151,8 @@ fn program_inputs(user: &User) -> serde_json::Value {
         fitness_level: &user.fitness_level,
         fitness_goals: user.fitness_goals.as_deref(),
         injured_zones: user.injured_zones.as_deref(),
+        activity_frequency: user.activity_frequency.as_deref(),
+        training_focus: user.training_focus.as_deref(),
     };
     // Plain strings and lists: serializing to a `Value` cannot fail.
     serde_json::to_value(inputs).unwrap_or(serde_json::Value::Null)
@@ -308,6 +317,8 @@ impl ProgramService {
             // `Decimal` -> `f64` can fail in theory; `None` simply omits the value.
             weight_kg: user.weight_kg.and_then(|w| w.to_f64()),
             injured_zones: user.injured_zones.clone(),
+            activity_frequency: user.activity_frequency.clone(),
+            training_focus: user.training_focus.clone(),
         };
 
         let url = format!("{}{}", self.ai_service_url, ML_GENERATE_PATH);

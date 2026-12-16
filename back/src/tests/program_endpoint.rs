@@ -58,7 +58,17 @@ pub(super) fn ok_mock() -> Router {
     Router::new().route(
         ML_PATH,
         post(|Json(body): Json<Value>| async move {
-            if body.get("fitness_level").is_none() || body.get("injured_zones").is_none() {
+            // Every field of the contract is sent, even when null.
+            let contract = [
+                "fitness_level",
+                "fitness_goals",
+                "height_cm",
+                "weight_kg",
+                "injured_zones",
+                "activity_frequency",
+                "training_focus",
+            ];
+            if contract.iter().any(|field| body.get(field).is_none()) {
                 return (StatusCode::UNPROCESSABLE_ENTITY, Json(json!({})));
             }
             (
@@ -276,8 +286,9 @@ async fn expired_cache_is_generated_again(pool: PgPool) {
     assert_eq!(get_program(&server, &auth).await, ("cache".to_string(), "Day 2".to_string()));
 }
 
-/// Given a cached program, when the fitness level, the goals or the injured zones
-/// change, then the next request generates a new program.
+/// Given a cached program, when the fitness level, the goals, the injured zones, the
+/// activity frequency or the training focus change, then the next request generates
+/// a new program.
 #[sqlx::test]
 async fn profile_change_invalidates_the_cache(pool: PgPool) {
     let calls = Arc::new(AtomicUsize::new(0));
@@ -290,6 +301,8 @@ async fn profile_change_invalidates_the_cache(pool: PgPool) {
         json!({ "fitnessGoals": "Run a marathon" }),
         json!({ "injuredZones": ["knee"] }),
         json!({ "injuredZones": null }),
+        json!({ "activityFrequency": "active" }),
+        json!({ "trainingFocus": ["Force"] }),
     ];
     for (i, change) in changes.into_iter().enumerate() {
         server

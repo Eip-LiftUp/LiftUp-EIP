@@ -39,7 +39,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: dtolnay/rust-toolchain@stable
+      # Pinned to the Dockerfile's version: newer compilers change the never
+      # type fallback and fail to build sqlx-postgres 0.7.4 (rust-lang/rust#148922).
+      - uses: dtolnay/rust-toolchain@1.94
 
       # The Cargo project is in back/, not at the repository root.
       - uses: Swatinem/rust-cache@v2

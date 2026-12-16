@@ -89,7 +89,7 @@ async fn login_with_wrong_password_is_unauthorized(pool: PgPool) {
 }
 
 /// Given a user with a profile, when updating only one field, then the other fields
-/// are kept (the SQL uses COALESCE).
+/// are kept (an absent field is not written).
 #[sqlx::test]
 async fn partial_update_keeps_other_fields(pool: PgPool) {
     let state = build_test_state(pool);

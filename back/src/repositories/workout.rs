@@ -5,6 +5,7 @@ use uuid::Uuid;
 use crate::{
     errors::{AppError, AppResult},
     models::{
+        patch,
         program::ProgramWorkout,
         stats::StatsRow,
         workout::{
@@ -237,24 +238,31 @@ impl WorkoutRepository {
         workout_id: Uuid,
         req: &UpdateWorkoutRequest,
     ) -> AppResult<Option<Workout>> {
+        // Nullable fields: `CASE WHEN present THEN value ELSE column END`, so `null`
+        // clears the column and an absent field keeps it.
+        let (duration_set, duration) = patch::sql_parts(&req.duration_minutes);
+        let (notes_set, notes) = patch::sql_parts(&req.notes);
+
         let workout = sqlx::query_as::<_, Workout>(
             r#"
             UPDATE workouts
             SET name = COALESCE($1, name),
                 workout_date = COALESCE($2, workout_date),
-                duration_minutes = COALESCE($3, duration_minutes),
-                notes = COALESCE($4, notes),
-                is_completed = COALESCE($5, is_completed),
+                duration_minutes = CASE WHEN $3 THEN $4 ELSE duration_minutes END,
+                notes = CASE WHEN $5 THEN $6 ELSE notes END,
+                is_completed = COALESCE($7, is_completed),
                 updated_at = NOW()
-            WHERE id = $6
-              AND ($7::timestamptz IS NULL OR updated_at <= $7)
+            WHERE id = $8
+              AND ($9::timestamptz IS NULL OR updated_at <= $9)
             RETURNING *
             "#,
         )
         .bind(&req.name)
         .bind(req.workout_date)
-        .bind(req.duration_minutes)
-        .bind(&req.notes)
+        .bind(duration_set)
+        .bind(duration)
+        .bind(notes_set)
+        .bind(notes)
         .bind(req.is_completed)
         .bind(workout_id)
         .bind(req.base_updated_at)
@@ -355,43 +363,55 @@ impl WorkoutRepository {
         req: &UpdateExerciseRequest,
     ) -> AppResult<Option<Exercise>> {
         let weight_unit = req.weight_unit.as_ref().map(|u| format!("{:?}", u).to_lowercase());
-        
+
+        // Nullable fields: `CASE WHEN present THEN value ELSE column END`, so `null`
+        // clears the column and an absent field keeps it.
+        let (weight_set, weight) = patch::sql_parts(&req.weight);
+        let (notes_set, notes) = patch::sql_parts(&req.notes);
+        let (sets_data_set, sets_data) = patch::sql_parts(&req.sets_data);
+        let (catalog_set, catalog_id) = patch::sql_parts(&req.catalog_id);
+
         let exercise = sqlx::query_as::<_, Exercise>(
             r#"
             UPDATE exercises
             SET exercise_name = COALESCE($1, exercise_name),
                 sets = COALESCE($2, sets),
                 reps = COALESCE($3, reps),
-                weight = COALESCE($4, weight),
-                weight_unit = COALESCE($5, weight_unit),
-                order_index = COALESCE($6, order_index),
-                notes = COALESCE($7, notes),
-                is_completed = COALESCE($8, is_completed),
-                sets_data = COALESCE($9, sets_data),
-                -- An explicit catalog id wins; a new name alone is matched again.
+                weight = CASE WHEN $4 THEN $5 ELSE weight END,
+                weight_unit = COALESCE($6, weight_unit),
+                order_index = COALESCE($7, order_index),
+                notes = CASE WHEN $8 THEN $9 ELSE notes END,
+                is_completed = COALESCE($10, is_completed),
+                sets_data = CASE WHEN $11 THEN $12 ELSE sets_data END,
+                -- A given catalog id (or null, to unlink) wins; a new name alone is
+                -- matched again.
                 catalog_id = CASE
-                    WHEN $12::uuid IS NOT NULL THEN $12
+                    WHEN $13 THEN $14
                     WHEN $1::text IS NOT NULL THEN match_exercise_catalog($1)
                     ELSE catalog_id
                 END
-            WHERE id = $10
-              AND ($11::timestamptz IS NULL OR updated_at <= $11)
+            WHERE id = $15
+              AND ($16::timestamptz IS NULL OR updated_at <= $16)
             RETURNING *
             "#,
         )
         .bind(&req.exercise_name)
         .bind(req.sets)
         .bind(req.reps)
-        .bind(req.weight)
+        .bind(weight_set)
+        .bind(weight)
         .bind(&weight_unit)
         .bind(req.order_index)
-        .bind(&req.notes)
+        .bind(notes_set)
+        .bind(notes)
         .bind(req.is_completed)
         // Stored as JSONB, in the same camelCase shape as it was received.
-        .bind(req.sets_data.as_ref().map(sqlx::types::Json))
+        .bind(sets_data_set)
+        .bind(sets_data.map(sqlx::types::Json))
+        .bind(catalog_set)
+        .bind(catalog_id)
         .bind(exercise_id)
         .bind(req.base_updated_at)
-        .bind(req.catalog_id)
         .fetch_optional(&self.pool)
         .await
         .map_err(|e| map_exercise_write_error(e, "update exercise"))?;

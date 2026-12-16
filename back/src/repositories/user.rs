@@ -4,7 +4,10 @@ use uuid::Uuid;
 
 use crate::{
     errors::{AppError, AppResult},
-    models::user::{CreateUserRequest, FitnessLevel, User, UpdateUserRequest},
+    models::{
+        patch,
+        user::{ActivityFrequency, CreateUserRequest, FitnessLevel, User, UpdateUserRequest},
+    },
 };
 
 /// All database operations related to the `users` table.
@@ -110,6 +113,10 @@ impl UserRepository {
     }
 
     /// Update user profile fields.
+    ///
+    /// An absent field keeps its value. A nullable field given as `null` is cleared:
+    /// each one is bound as two parameters, `present` and `value`, used as
+    /// `CASE WHEN present THEN value ELSE column END` (see [`patch::sql_parts`]).
     pub async fn update(&self, user_id: Uuid, req: &UpdateUserRequest) -> AppResult<User> {
         let fitness_level_str = req.fitness_level.as_ref().map(|f| match f {
             FitnessLevel::Beginner => "beginner",
@@ -117,49 +124,72 @@ impl UserRepository {
             FitnessLevel::Advanced => "advanced",
         });
 
-        let activity_frequency_str = req.activity_frequency.as_ref().map(|f| match f {
-            crate::models::user::ActivityFrequency::Sedentary => "sedentary",
-            crate::models::user::ActivityFrequency::Light => "light",
-            crate::models::user::ActivityFrequency::Moderate => "moderate",
-            crate::models::user::ActivityFrequency::Active => "active",
-            crate::models::user::ActivityFrequency::VeryActive => "very_active",
+        let activity_frequency = req.activity_frequency.as_ref().map(|value| {
+            value.as_ref().map(|f| match f {
+                ActivityFrequency::Sedentary => "sedentary",
+                ActivityFrequency::Light => "light",
+                ActivityFrequency::Moderate => "moderate",
+                ActivityFrequency::Active => "active",
+                ActivityFrequency::VeryActive => "very_active",
+            })
         });
 
-        let weight: Option<Decimal> = req
-            .weight_kg
-            .map(|w| Decimal::from_f64_retain(w).unwrap_or(Decimal::ZERO));
+        let weight: Option<Option<Decimal>> = req.weight_kg.map(|value| {
+            value.map(|w| Decimal::from_f64_retain(w).unwrap_or(Decimal::ZERO))
+        });
+
+        let (display_name_set, display_name) = patch::sql_parts(&req.display_name);
+        let (birth_date_set, birth_date) = patch::sql_parts(&req.birth_date);
+        let (height_set, height) = patch::sql_parts(&req.height_cm);
+        let (weight_set, weight) = patch::sql_parts(&weight);
+        let (goals_set, goals) = patch::sql_parts(&req.fitness_goals);
+        let (frequency_set, frequency) = patch::sql_parts(&activity_frequency);
+        let (injuries_set, injuries) = patch::sql_parts(&req.has_injuries);
+        let (notes_set, notes) = patch::sql_parts(&req.medical_notes);
+        let (zones_set, zones) = patch::sql_parts(&req.injured_zones);
+        let (focus_set, focus) = patch::sql_parts(&req.training_focus);
 
         let user = sqlx::query_as::<_, User>(
             r#"
             UPDATE users
             SET
-                display_name = COALESCE($1, display_name),
-                birth_date = COALESCE($2, birth_date),
-                height_cm = COALESCE($3, height_cm),
-                weight_kg = COALESCE($4, weight_kg),
-                fitness_level = COALESCE($5, fitness_level),
-                fitness_goals = COALESCE($6, fitness_goals),
-                activity_frequency = COALESCE($7, activity_frequency),
-                has_injuries = COALESCE($8, has_injuries),
-                medical_notes = COALESCE($9, medical_notes),
-                injured_zones = COALESCE($10, injured_zones),
-                training_focus = COALESCE($11, training_focus),
-                onboarding_completed = COALESCE($12, onboarding_completed)
-            WHERE id = $13
+                display_name = CASE WHEN $1 THEN $2 ELSE display_name END,
+                birth_date = CASE WHEN $3 THEN $4 ELSE birth_date END,
+                height_cm = CASE WHEN $5 THEN $6 ELSE height_cm END,
+                weight_kg = CASE WHEN $7 THEN $8 ELSE weight_kg END,
+                fitness_level = COALESCE($9, fitness_level),
+                fitness_goals = CASE WHEN $10 THEN $11 ELSE fitness_goals END,
+                activity_frequency = CASE WHEN $12 THEN $13 ELSE activity_frequency END,
+                has_injuries = CASE WHEN $14 THEN $15 ELSE has_injuries END,
+                medical_notes = CASE WHEN $16 THEN $17 ELSE medical_notes END,
+                injured_zones = CASE WHEN $18 THEN $19 ELSE injured_zones END,
+                training_focus = CASE WHEN $20 THEN $21 ELSE training_focus END,
+                onboarding_completed = COALESCE($22, onboarding_completed)
+            WHERE id = $23
             RETURNING *
             "#,
         )
-        .bind(&req.display_name)
-        .bind(req.birth_date)
-        .bind(req.height_cm)
+        .bind(display_name_set)
+        .bind(display_name)
+        .bind(birth_date_set)
+        .bind(birth_date)
+        .bind(height_set)
+        .bind(height)
+        .bind(weight_set)
         .bind(weight)
         .bind(fitness_level_str)
-        .bind(&req.fitness_goals)
-        .bind(activity_frequency_str)
-        .bind(req.has_injuries)
-        .bind(&req.medical_notes)
-        .bind(&req.injured_zones)
-        .bind(&req.training_focus)
+        .bind(goals_set)
+        .bind(goals)
+        .bind(frequency_set)
+        .bind(frequency)
+        .bind(injuries_set)
+        .bind(injuries)
+        .bind(notes_set)
+        .bind(notes)
+        .bind(zones_set)
+        .bind(zones)
+        .bind(focus_set)
+        .bind(focus)
         .bind(req.onboarding_completed)
         .bind(user_id)
         .fetch_one(&self.pool)

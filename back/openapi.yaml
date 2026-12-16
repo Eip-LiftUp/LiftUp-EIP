@@ -260,7 +260,12 @@ paths:
       - $ref: '#/components/parameters/UserIdPath'
     post:
       summary: Create a workout
-      description: The `userId` must be the id of the authenticated user.
+      description: |
+        The `userId` must be the id of the authenticated user.
+
+        Offline sync: the client may give the workout's `id` (a UUID it generated).
+        Sending the same creation again is then harmless: the existing workout is
+        returned unchanged with `200` instead of creating a duplicate.
       operationId: createWorkout
       security:
         - bearerAuth: []
@@ -277,6 +282,14 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/WorkoutResponse'
+        '200':
+          description: Replay of a creation with the same client `id`; the existing workout, unchanged.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkoutResponse'
+        '409':
+          $ref: '#/components/responses/Conflict'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -287,10 +300,25 @@ paths:
           $ref: '#/components/responses/Unprocessable'
     get:
       summary: List the workouts of a user
-      description: The `userId` must be the id of the authenticated user.
+      description: |
+        The `userId` must be the id of the authenticated user.
+
+        Offline sync: with `updated_since`, only the workouts changed at or after that
+        instant are returned, a change of one of their exercises included (creation,
+        update or deletion). Send the latest `lastModifiedAt` received (the server's
+        clock), not the device's clock. A workout at exactly that instant is sent
+        again, never missed. Deleted workouts are not reported.
       operationId: listWorkouts
       security:
         - bearerAuth: []
+      parameters:
+        - name: updated_since
+          in: query
+          required: false
+          description: RFC 3339 date-time (URL-encode a `+` offset, or use `Z`).
+          schema:
+            type: string
+            format: date-time
       responses:
         '200':
           description: The workouts of the user, with their exercises.
@@ -300,6 +328,8 @@ paths:
                 type: array
                 items:
                   $ref: '#/components/schemas/WorkoutResponse'
+        '400':
+          description: "`updated_since` is not an RFC 3339 date-time (plain-text body from Axum)."
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -331,7 +361,10 @@ paths:
           $ref: '#/components/responses/NotFound'
     patch:
       summary: Update a workout
-      description: Same access rules as `GET`.
+      description: |
+        Same access rules as `GET`. With `baseUpdatedAt`, the update is refused with
+        `409` if the workout's `updatedAt` is later (it was changed elsewhere since).
+        Changes to its exercises do not count: they have their own `updatedAt`.
       operationId: updateWorkout
       security:
         - bearerAuth: []
@@ -354,6 +387,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/StaleVersion'
         '422':
           $ref: '#/components/responses/Unprocessable'
     delete:
@@ -377,7 +412,11 @@ paths:
       - $ref: '#/components/parameters/WorkoutIdPath'
     post:
       summary: Add an exercise to a workout
-      description: Same access rules as `GET /users/{userId}/workouts/{workoutId}`.
+      description: |
+        Same access rules as `GET /users/{userId}/workouts/{workoutId}`.
+
+        Offline sync: with a client `id`, sending the same creation again returns the
+        existing exercise with `200`; that id in another workout is a `409`.
       operationId: addExercise
       security:
         - bearerAuth: []
@@ -394,6 +433,14 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ExerciseResponse'
+        '200':
+          description: Replay of a creation with the same client `id`; the existing exercise, unchanged.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExerciseResponse'
+        '409':
+          $ref: '#/components/responses/Conflict'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -410,7 +457,8 @@ paths:
       summary: Update an exercise
       description: |
         `userId` must be the authenticated user. `403` is also returned when the
-        exercise belongs to a workout of another user.
+        exercise belongs to a workout of another user. With `baseUpdatedAt`, the
+        update is refused with `409` if the exercise's `updatedAt` is later.
       operationId: updateExercise
       security:
         - bearerAuth: []
@@ -433,6 +481,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/StaleVersion'
         '422':
           $ref: '#/components/responses/Unprocessable'
     delete:
@@ -675,11 +725,24 @@ components:
           example:
             error: User with id '3fa85f64-5717-4562-b3fc-2c963f66afa6' not found
     Conflict:
-      description: The email is already registered.
+      description: |
+        The email is already registered (`POST /users`), or the client `id` of a
+        workout / exercise is already used elsewhere.
       content:
         application/json:
           schema:
             $ref: '#/components/schemas/ErrorResponse'
+    StaleVersion:
+      description: |
+        `baseUpdatedAt` is older than the current `updatedAt`: the item was changed
+        elsewhere since the version the edit was made on. Nothing is written; the
+        message gives the current `updatedAt`.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            error: "Workout was modified on the server since baseUpdatedAt (current updatedAt: 2026-12-15T10:00:00.123456Z)"
     Unprocessable:
       description: Validation failed (the message lists the invalid fields).
       content:
@@ -957,6 +1020,10 @@ components:
       type: object
       required: [name]
       properties:
+        id:
+          type: string
+          format: uuid
+          description: Optional id generated by the client (offline sync); makes the creation idempotent.
         name:
           type: string
           minLength: 1
@@ -990,10 +1057,18 @@ components:
           type: string
         isCompleted:
           type: boolean
+        baseUpdatedAt:
+          type: string
+          format: date-time
+          description: "`updatedAt` of the version the edit was made on; `409` if the workout changed since."
     CreateExerciseRequest:
       type: object
       required: [exerciseName, sets, reps]
       properties:
+        id:
+          type: string
+          format: uuid
+          description: Optional id generated by the client (offline sync); makes the creation idempotent.
         exerciseName:
           type: string
           minLength: 1
@@ -1052,6 +1127,10 @@ components:
           description: Per-set details; replaces the stored ones. Any other shape is rejected with `422`.
           items:
             $ref: '#/components/schemas/SetData'
+        baseUpdatedAt:
+          type: string
+          format: date-time
+          description: "`updatedAt` of the version the edit was made on; `409` if the exercise changed since."
     SetData:
       type: object
       additionalProperties: false
@@ -1078,7 +1157,7 @@ components:
           default: false
     WorkoutResponse:
       type: object
-      required: [id, userId, name, workoutDate, isCompleted, exercises, createdAt, updatedAt]
+      required: [id, userId, name, workoutDate, isCompleted, exercises, createdAt, updatedAt, lastModifiedAt]
       properties:
         id:
           type: string
@@ -1109,6 +1188,13 @@ components:
         updatedAt:
           type: string
           format: date-time
+          description: Last change of the workout's own fields; the version to send as `baseUpdatedAt`.
+        lastModifiedAt:
+          type: string
+          format: date-time
+          description: |
+            Last change of the workout or of one of its exercises (deletions included);
+            the value to send as `updated_since` on the next pull.
         programGeneratedAt:
           type: string
           format: date-time
@@ -1125,7 +1211,7 @@ components:
             `null` for a manual workout.
     ExerciseResponse:
       type: object
-      required: [id, workoutId, exerciseName, sets, reps, weightUnit, orderIndex, isCompleted, createdAt]
+      required: [id, workoutId, exerciseName, sets, reps, weightUnit, orderIndex, isCompleted, createdAt, updatedAt]
       properties:
         id:
           type: string
@@ -1160,6 +1246,10 @@ components:
         createdAt:
           type: string
           format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+          description: Last change of the exercise; the version to send as `baseUpdatedAt`.
     AnalysesPage:
       type: object
       required: [items, page, pageSize, total]

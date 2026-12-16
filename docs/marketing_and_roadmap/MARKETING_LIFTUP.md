@@ -15,7 +15,7 @@ Ce dossier regroupe l'étude de marché documentaire, la justification des rése
 
 ## Synthèse de la recommandation
 
-- **Canal principal proposé : Instagram**, en particulier Reels, Stories et carrousels. Second canal ouvert : TikTok.
+- **Canal principal proposé : Instagram** (carrousels). Second canal ouvert : TikTok.
 - **Format de découverte prioritaire : vidéo verticale courte**, car il permet de montrer visuellement un exercice, une erreur fréquente ou un cas d'usage de LiftUp. Ce choix est une hypothèse à mesurer, pas une garantie de performance.
 - **Ligne éditoriale : utile, pédagogique, transparente et orientée progression**, plutôt que des promesses de transformation physique irréalistes.
 - **Bêta proposée :** 20 testeurs recrutés d'ici fin mars 2027, dont un noyau actif de 10 ; tests de mi-mars à fin mai ; restitution fin mai 2027 ; corrections priorisées après la restitution (date de fin à fixer).

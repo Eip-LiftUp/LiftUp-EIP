@@ -4,6 +4,14 @@ use sqlx::FromRow;
 use uuid::Uuid;
 use validator::Validate;
 
+/// Normalizes an email address: surrounding whitespace removed, lowercase.
+///
+/// Emails are stored and looked up in this form, so `Alice@x.com` and
+/// `alice@x.com` are the same account (unique index on `LOWER(email)`).
+pub fn normalize_email(email: &str) -> String {
+    email.trim().to_lowercase()
+}
+
 /// Fitness level of a user.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, sqlx::Type)]
 #[sqlx(type_name = "varchar", rename_all = "lowercase")]
@@ -286,5 +294,12 @@ mod tests {
             serde_json::from_value(serde_json::json!({ "displayName": "Alice", "heightCm": 170 })).unwrap();
         assert_eq!(req.display_name.as_deref(), Some("Alice"));
         assert_eq!(req.height_cm, Some(170));
+    }
+
+    /// Given an email with spaces and capitals, when normalized, then it is trimmed and lowercase.
+    #[test]
+    fn normalize_email_trims_and_lowercases() {
+        assert_eq!(normalize_email("  Alice@Example.COM \n"), "alice@example.com");
+        assert_eq!(normalize_email("alice@example.com"), "alice@example.com");
     }
 }

@@ -9,6 +9,7 @@ mod access_control;
 mod analysis;
 mod common;
 mod e2e;
+mod email_case;
 mod http;
 mod program_endpoint;
 mod program_repository;

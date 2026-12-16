@@ -7,6 +7,7 @@
 
 mod access_control;
 mod analysis;
+mod analysis_history;
 mod common;
 mod e2e;
 mod email_case;

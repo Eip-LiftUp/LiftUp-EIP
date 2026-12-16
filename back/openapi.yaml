@@ -450,6 +450,56 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+  /users/{userId}/analyses:
+    parameters:
+      - $ref: '#/components/parameters/UserIdPath'
+    get:
+      summary: History of the video analyses of a user
+      description: |
+        The analyses stored by `POST /ai/analyze`, newest first, paginated.
+        Only the owner can read them (`403` otherwise).
+      operationId: getUserAnalyses
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: page
+          in: query
+          required: false
+          description: Page number, from 1.
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: pageSize
+          in: query
+          required: false
+          description: Analyses per page.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: exercise
+          in: query
+          required: false
+          description: Only the analyses of this exercise (as detected by the AI service).
+          schema:
+            type: string
+      responses:
+        '200':
+          description: One page of the history.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AnalysesPage'
+        '400':
+          description: A query parameter is not a number (plain-text body from Axum).
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
   /ai/analyze:
     post:
       summary: Analyse the form of an exercise video (proxy to the AI service)
@@ -462,6 +512,10 @@ paths:
         internal URL of the AI service and its error text are never returned.
         When the AI service answers with an error status, that same status is
         returned with the message `AI analysis failed`.
+
+        Every successful analysis is stored in the history of the authenticated
+        user (see `GET /users/{userId}/analyses`). If storing fails, the error is
+        logged and the analysis is still returned.
       operationId: analyzeVideo
       security:
         - bearerAuth: []
@@ -1059,6 +1113,43 @@ components:
         setsData:
           nullable: true
           description: Free-form JSON.
+        createdAt:
+          type: string
+          format: date-time
+    AnalysesPage:
+      type: object
+      required: [items, page, pageSize, total]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AnalysisItem'
+        page:
+          type: integer
+        pageSize:
+          type: integer
+        total:
+          type: integer
+          description: Number of analyses matching the query, all pages included.
+    AnalysisItem:
+      type: object
+      required: [id, exercise, qualityScore, result, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        exercise:
+          type: string
+          description: Exercise detected by the AI service.
+        requestedExercise:
+          type: string
+          nullable: true
+          description: "`exercise_type` sent with the video, if any."
+        qualityScore:
+          type: number
+          format: double
+        result:
+          $ref: '#/components/schemas/AnalysisResponse'
         createdAt:
           type: string
           format: date-time

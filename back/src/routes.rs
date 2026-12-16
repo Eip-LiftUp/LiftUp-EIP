@@ -6,7 +6,7 @@ use axum::{
 
 use crate::{
     handlers::{
-        analysis::{analyze_video, get_supported_exercises, ai_health_check},
+        analysis::{analyze_video, get_supported_exercises, get_user_analyses, ai_health_check},
         health::health_check,
         program::{get_program, start_program_day},
         user::{create_user, get_user, login, update_user},
@@ -38,6 +38,7 @@ use crate::{
 /// - `POST /users/:user_id/workouts/:workout_id/exercises` → [`add_exercise`]
 /// - `PATCH /users/:user_id/exercises/:exercise_id` → [`update_exercise`]
 /// - `DELETE /users/:user_id/exercises/:exercise_id` → [`delete_exercise`]
+/// - `GET  /users/:user_id/analyses` → [`get_user_analyses`] (paginated history of the video analyses)
 /// - `GET  /workouts/program` → [`get_program`] (Bearer token required; ML engine with cache fallback)
 /// - `POST /workouts/program/:index/start` → [`start_program_day`] (Bearer token required; workout from a program day)
 ///
@@ -80,6 +81,7 @@ pub fn build_router(
             "/ai/analyze",
             post(analyze_video).layer(DefaultBodyLimit::max(max_upload_bytes)),
         )
+        .route("/users/:user_id/analyses", get(get_user_analyses))
         .route("/ai/exercises", get(get_supported_exercises))
         .route("/ai/health", get(ai_health_check))
         .with_state(state))

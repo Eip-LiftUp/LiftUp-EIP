@@ -2,6 +2,7 @@
 
 use rust_decimal::{prelude::ToPrimitive, Decimal};
 
+pub mod analysis;
 pub mod program;
 pub mod user;
 pub mod workout;

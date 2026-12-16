@@ -12,9 +12,15 @@ use crate::{
     auth::jwt::create_token,
     config::JwtConfig,
     models::user::{CreateUserRequest, User},
-    repositories::{program::ProgramRepository, user::UserRepository, workout::WorkoutRepository},
+    repositories::{
+        analysis::AnalysisRepository, program::ProgramRepository, user::UserRepository,
+        workout::WorkoutRepository,
+    },
     routes,
-    services::{program::ProgramService, user::UserService, workout::WorkoutService},
+    services::{
+        analysis::AnalysisService, program::ProgramService, user::UserService,
+        workout::WorkoutService,
+    },
     AppState,
 };
 
@@ -43,6 +49,7 @@ pub fn build_test_state_with_ai(pool: PgPool, ai_service_url: String, ai_timeout
     // shares the same connections instead of opening new ones.
     let user_service = Arc::new(UserService::new(UserRepository::new(pool.clone())));
     let workout_service = Arc::new(WorkoutService::new(WorkoutRepository::new(pool.clone())));
+    let analysis_service = Arc::new(AnalysisService::new(AnalysisRepository::new(pool.clone())));
     let program_service = Arc::new(
         ProgramService::new(
             ai_service_url.clone(),
@@ -59,6 +66,7 @@ pub fn build_test_state_with_ai(pool: PgPool, ai_service_url: String, ai_timeout
         user_service,
         workout_service,
         program_service,
+        analysis_service,
         ai_service_url: Arc::new(ai_service_url),
         analysis_client: reqwest::Client::new(),
     }

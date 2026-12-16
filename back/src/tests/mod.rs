@@ -17,3 +17,4 @@ mod program_repository;
 mod program_start;
 mod user_service;
 mod workout_service;
+mod workout_validation;

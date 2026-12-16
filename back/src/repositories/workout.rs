@@ -299,7 +299,8 @@ impl WorkoutRepository {
         .bind(req.order_index)
         .bind(&req.notes)
         .bind(req.is_completed)
-        .bind(&req.sets_data)
+        // Stored as JSONB, in the same camelCase shape as it was received.
+        .bind(req.sets_data.as_ref().map(sqlx::types::Json))
         .bind(exercise_id)
         .fetch_one(&self.pool)
         .await

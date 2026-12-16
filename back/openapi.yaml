@@ -973,15 +973,19 @@ components:
           type: string
     UpdateWorkoutRequest:
       type: object
-      description: All fields optional.
+      description: All fields optional; a given field has the same bounds as at creation (`422` otherwise).
       properties:
         name:
           type: string
+          minLength: 1
+          maxLength: 255
         workoutDate:
           type: string
           format: date
         durationMinutes:
           type: integer
+          minimum: 1
+          maximum: 600
         notes:
           type: string
         isCompleted:
@@ -1005,6 +1009,8 @@ components:
         weight:
           type: number
           format: double
+          minimum: 0
+          maximum: 9999.99
         weightUnit:
           $ref: '#/components/schemas/WeightUnit'
         orderIndex:
@@ -1013,17 +1019,25 @@ components:
           type: string
     UpdateExerciseRequest:
       type: object
-      description: All fields optional.
+      description: All fields optional; a given field has the same bounds as at creation (`422` otherwise).
       properties:
         exerciseName:
           type: string
+          minLength: 1
+          maxLength: 255
         sets:
           type: integer
+          minimum: 1
+          maximum: 100
         reps:
           type: integer
+          minimum: 1
+          maximum: 1000
         weight:
           type: number
           format: double
+          minimum: 0
+          maximum: 9999.99
         weightUnit:
           $ref: '#/components/schemas/WeightUnit'
         orderIndex:
@@ -1033,7 +1047,35 @@ components:
         isCompleted:
           type: boolean
         setsData:
-          description: Free-form JSON (per-set details).
+          type: array
+          maxItems: 100
+          description: Per-set details; replaces the stored ones. Any other shape is rejected with `422`.
+          items:
+            $ref: '#/components/schemas/SetData'
+    SetData:
+      type: object
+      additionalProperties: false
+      required: [setNumber, reps]
+      properties:
+        setNumber:
+          type: integer
+          minimum: 1
+          maximum: 100
+        reps:
+          type: integer
+          minimum: 0
+          maximum: 1000
+          description: "`0` for a set not done yet."
+        weight:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 9999.99
+          nullable: true
+          description: "`null` for a bodyweight set."
+        isCompleted:
+          type: boolean
+          default: false
     WorkoutResponse:
       type: object
       required: [id, userId, name, workoutDate, isCompleted, exercises, createdAt, updatedAt]
@@ -1111,8 +1153,10 @@ components:
         isCompleted:
           type: boolean
         setsData:
+          type: array
           nullable: true
-          description: Free-form JSON.
+          items:
+            $ref: '#/components/schemas/SetData'
         createdAt:
           type: string
           format: date-time

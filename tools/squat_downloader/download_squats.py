@@ -7,10 +7,10 @@ the top N results for each query. It supports simple filtering by duration and
 keeps a download archive to avoid duplicates.
 
 Notes:
-- This only searches and downloads video files. No trimming, labeling or
-  re-formatting is performed.
+- Bad-form downloads are filed using search-result titles/descriptions and
+    category-specific queries. This is a metadata heuristic, not visual analysis.
 - Use queries such as "proper squat form", "bad squat form", "squat mistake",
-  etc. to collect both good and bad examples.
+    etc. to collect both good and bad examples.
 """
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ from __future__ import annotations
 import argparse
 import os
 import re
-from typing import List, Optional, Tuple
+from typing import Any, List, Optional, Tuple
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 
@@ -42,17 +42,86 @@ def build_queries(good: int, bad: int) -> List[tuple[str, int, str]]:
         "squat mistakes",
         "wrong squat technique",
         "knees caving squat",
+        "squat knee valgus",
+        "excessive forward lean squat",
+        "shallow squat insufficient depth",
+        "multiple squat form mistakes",
     ]
 
     qlist: List[tuple[str, int, str]] = []
     for q in good_queries:
-        qlist.append((q + " exercise", good, 'good'))
+        qlist.append((q + " exercise", good, "good"))
+    category_by_query = {
+        "knees caving squat": "bad/knee_valgus",
+        "squat knee valgus": "bad/knee_valgus",
+        "excessive forward lean squat": "bad/excessive_forward_lean",
+        "shallow squat insufficient depth": "bad/insufficient_depth",
+        "multiple squat form mistakes": "bad/mixed",
+    }
     for q in bad_queries:
-        qlist.append((q + " exercise", bad, 'bad'))
+        label = category_by_query.get(q, "bad")
+        qlist.append((q + " exercise", bad, label))
     return qlist
 
 
-def download_for_query(ydl: YoutubeDL, query: str, per_query: int, min_dur: Optional[int], max_dur: Optional[int]):
+BAD_CATEGORIES = {
+    "knee_valgus",
+    "excessive_forward_lean",
+    "insufficient_depth",
+}
+
+BAD_FORM_PATTERNS = {
+    "knee_valgus": re.compile(
+        r"\b(knee valgus|knees? (caving|cave|collapsing|collapse|falling) (in|inward)|knees? buckle)\b",
+        re.IGNORECASE,
+    ),
+    "excessive_forward_lean": re.compile(
+        r"\b(excessive forward lean|forward lean|leaning too far forward|chest (falls|leaning) forward)\b",
+        re.IGNORECASE,
+    ),
+    "insufficient_depth": re.compile(
+        r"\b(shallow squat|insufficient depth|not (squatting )?deep enough|not hitting depth|poor squat depth)\b",
+        re.IGNORECASE,
+    ),
+}
+
+
+def sanitize_folder(name: str) -> str:
+    value = name.lower()
+    value = re.sub(r"[^a-z0-9]+", "_", value)
+    value = re.sub(r"_+", "_", value)
+    return value.strip("_")[:120] or "query"
+
+
+def classify_bad_category(title: str, description: str, fallback: str) -> str:
+    """Classify a bad-form result from its searchable metadata, not visual pose."""
+    text = f"{title} {description}"
+    matched = [
+        category
+        for category, pattern in BAD_FORM_PATTERNS.items()
+        if pattern.search(text)
+    ]
+    if len(matched) > 1:
+        return "mixed"
+    if matched:
+        return matched[0]
+    if fallback.startswith("bad/"):
+        category = fallback.removeprefix("bad/")
+        if category in BAD_CATEGORIES or category == "mixed":
+            return category
+    return "other"
+
+
+def download_for_query(
+    ydl: YoutubeDL,
+    query: str,
+    per_query: int,
+    min_dur: Optional[int],
+    max_dur: Optional[int],
+    output_dir: str,
+    label: str,
+    separate: bool,
+):
     search_str = f"ytsearch{per_query}:{query}"
     print(f"Searching: {query} -> retrieving up to {per_query} results")
 
@@ -63,7 +132,7 @@ def download_for_query(ydl: YoutubeDL, query: str, per_query: int, min_dur: Opti
         return
 
     entries = info.get('entries') or []
-    urls_to_download: List[str] = []
+    entries_to_download = []
     for entry in entries:
         if not entry:
             continue
@@ -76,18 +145,33 @@ def download_for_query(ydl: YoutubeDL, query: str, per_query: int, min_dur: Opti
             continue
         url = entry.get('webpage_url') or entry.get('url')
         if url:
-            urls_to_download.append(url)
+            entries_to_download.append((url, entry))
 
-    if not urls_to_download:
+    if not entries_to_download:
         print(f" No candidate videos for query: {query}")
         return
 
-    for u in urls_to_download:
+    for url, entry in entries_to_download:
+        if not separate:
+            dest_dir = output_dir
+        elif label == "good":
+            dest_dir = os.path.join(output_dir, "good")
+        elif label == "bad" or label.startswith("bad/"):
+            category = classify_bad_category(
+                entry.get("title") or "",
+                entry.get("description") or "",
+                label,
+            )
+            dest_dir = os.path.join(output_dir, "bad", category)
+        else:
+            dest_dir = os.path.join(output_dir, sanitize_folder(query))
+        os.makedirs(dest_dir, exist_ok=True)
+        ydl.params["outtmpl"] = os.path.join(dest_dir, "%(id)s.%(ext)s")
         try:
-            print(f" Downloading: {u}")
-            ydl.download([u])
+            print(f" Downloading to {dest_dir}: {url}")
+            ydl.download([url])
         except Exception as e:
-            print(f"  Failed to download {u}: {e}")
+            print(f"  Failed to download {url}: {e}")
 
 
 def main():
@@ -101,21 +185,23 @@ def main():
     parser.add_argument('--max-duration', type=int, default=900, help='Maximum video duration in seconds to download (default: 900 / 15 minutes)')
     parser.add_argument('--archive', default=None, help='Download archive file to avoid duplicates (default: tools/squat_downloader/squat_downloads_archive.txt)')
     parser.add_argument('--quiet', action='store_true', help='Suppress verbose output from yt-dlp')
-    parser.add_argument('--separate', action=argparse.BooleanOptionalAction, default=True, help='Separate downloads into `good`/`bad` subfolders (can use --no-separate to disable)')
+    parser.add_argument('--separate', action=argparse.BooleanOptionalAction, default=True, help='Separate into good/ and bad/<fault>/ folders (can use --no-separate to disable)')
     args = parser.parse_args()
 
     os.makedirs(args.output_dir, exist_ok=True)
 
     archive_path = args.archive or os.path.join(SCRIPT_DIR, 'squat_downloads_archive.txt')
 
-    # Build query list with labels. Custom queries can be prefixed with "good:" or "bad:"
+    # Prefix custom queries with "good:", "bad:", or "bad/<category>:".
     if args.queries:
         query_list: List[Tuple[str, int, str]] = []
         for q in args.queries:
             if ':' in q:
                 prefix, rest = q.split(':', 1)
                 label = prefix.strip().lower()
-                if label in ('good', 'bad'):
+                if label in {"good", "bad", "bad/mixed"} or label in {
+                    f"bad/{category}" for category in BAD_CATEGORIES
+                }:
                     query_list.append((rest.strip(), args.per_query, label))
                 else:
                     query_list.append((q, args.per_query, 'custom'))
@@ -124,27 +210,11 @@ def main():
     else:
         query_list = build_queries(args.good_count, args.bad_count)
 
-    def _sanitize_folder(name: str) -> str:
-        s = name.lower()
-        s = re.sub(r"[^a-z0-9]+", "_", s)
-        s = re.sub(r"_+", "_", s)
-        s = s.strip("_")
-        return s[:120] or "query"
-
     for q, perq, label in query_list:
-        # Determine destination directory for this query. When `--separate` is set,
-        # create a folder per query using a sanitized version of the query text.
-        if args.separate:
-            folder_name = _sanitize_folder(q)
-            dest_dir = os.path.join(args.output_dir, folder_name)
-        else:
-            dest_dir = args.output_dir
-        os.makedirs(dest_dir, exist_ok=True)
-
-        ydl_opts = {
+        ydl_opts: Any = {
             # Request video-only to avoid downloading audio stream
             'format': 'bestvideo/best',
-            'outtmpl': os.path.join(dest_dir, '%(id)s.%(ext)s'),
+            'outtmpl': os.path.join(args.output_dir, '%(id)s.%(ext)s'),
             'noplaylist': True,
             'ignoreerrors': True,
             'merge_output_format': 'mp4',
@@ -154,7 +224,16 @@ def main():
             ydl_opts['quiet'] = True
 
         with YoutubeDL(ydl_opts) as ydl:
-            download_for_query(ydl, q, perq, args.min_duration, args.max_duration)
+            download_for_query(
+                ydl,
+                q,
+                perq,
+                args.min_duration,
+                args.max_duration,
+                args.output_dir,
+                label,
+                args.separate,
+            )
 
 
 if __name__ == '__main__':

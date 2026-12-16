@@ -37,7 +37,7 @@ LiftUp est une application mobile intelligente de coaching en musculation. Le pr
 
 ### Solution - Optional
 1. **Increase visibility and impact on social networks :**
-   - Création de contenu sur Instagram et TikTok (vidéos courtes montrant la différence entre un programme générique et le programme IA dynamique de LiftUp).
+   - Création de contenu sur Instagram et TikTok sous forme de carrousels (différence entre un programme générique et le programme IA dynamique de LiftUp), à raison de 2 publications par mois et par plateforme. Avant l'ouverture de la bêta, des publications en vidéo viendront en complément.
    - Stratégie d'acquisition de testeurs via ces réseaux.
 2. **Optimize relationships with the target audience :**
    - Mise en place de boucles de feedback structurées sur Discord pour ajuster la pertinence du modèle ML Python selon le ressenti des athlètes.

@@ -47,7 +47,10 @@ impl WorkoutRepository {
 
     // ==================== WORKOUTS ====================
 
-    /// Create a new workout
+    /// Create a new workout, with the client's id if `req.id` is given.
+    ///
+    /// Returns `None` when a workout with that id already exists (nothing is
+    /// inserted): the caller decides whether it is a replay or a conflict.
     ///
     /// # Errors
     /// Returns [`AppError::NotFound`] if `user_id` does not exist (foreign key
@@ -56,11 +59,14 @@ impl WorkoutRepository {
         &self,
         user_id: Uuid,
         req: &CreateWorkoutRequest,
-    ) -> AppResult<Workout> {
+    ) -> AppResult<Option<Workout>> {
+        // `ON CONFLICT (id) DO NOTHING` makes a replayed creation a no-op, even when
+        // two copies of the same request race.
         let workout = sqlx::query_as::<_, Workout>(
             r#"
-            INSERT INTO workouts (user_id, name, workout_date, duration_minutes, notes)
-            VALUES ($1, $2, COALESCE($3, CURRENT_DATE), $4, $5)
+            INSERT INTO workouts (id, user_id, name, workout_date, duration_minutes, notes)
+            VALUES (COALESCE($6, gen_random_uuid()), $1, $2, COALESCE($3, CURRENT_DATE), $4, $5)
+            ON CONFLICT (id) DO NOTHING
             RETURNING *
             "#,
         )
@@ -69,7 +75,8 @@ impl WorkoutRepository {
         .bind(req.workout_date)
         .bind(req.duration_minutes)
         .bind(&req.notes)
-        .fetch_one(&self.pool)
+        .bind(req.id)
+        .fetch_optional(&self.pool)
         .await
         .map_err(|e| map_create_workout_error(e, user_id))?;
 
@@ -153,12 +160,25 @@ impl WorkoutRepository {
         Ok(workout)
     }
 
-    /// Get all workouts for a user
-    pub async fn find_workouts_by_user(&self, user_id: Uuid) -> AppResult<Vec<Workout>> {
+    /// Get all workouts for a user; with `updated_since`, only those whose own fields
+    /// or exercises changed at or after that instant.
+    pub async fn find_workouts_by_user(
+        &self,
+        user_id: Uuid,
+        updated_since: Option<DateTime<Utc>>,
+    ) -> AppResult<Vec<Workout>> {
+        // `>=` rather than `>`: a change made in the same microsecond as the
+        // client's last known one is sent again rather than missed.
         let workouts = sqlx::query_as::<_, Workout>(
-            "SELECT * FROM workouts WHERE user_id = $1 ORDER BY workout_date DESC, created_at DESC",
+            r#"
+            SELECT * FROM workouts
+            WHERE user_id = $1
+              AND ($2::timestamptz IS NULL OR GREATEST(updated_at, exercises_changed_at) >= $2)
+            ORDER BY workout_date DESC, created_at DESC
+            "#,
         )
         .bind(user_id)
+        .bind(updated_since)
         .fetch_all(&self.pool)
         .await
         .map_err(|e| AppError::Internal(format!("Failed to fetch workouts: {}", e)))?;
@@ -166,12 +186,17 @@ impl WorkoutRepository {
         Ok(workouts)
     }
 
-    /// Update workout
+    /// Update workout.
+    ///
+    /// With `req.base_updated_at`, the update only happens if the workout was not
+    /// changed after that version; the check and the write are one statement, so
+    /// no concurrent update can slip in between. Returns `None` when the workout
+    /// does not exist or its version is newer than `base_updated_at`.
     pub async fn update_workout(
         &self,
         workout_id: Uuid,
         req: &UpdateWorkoutRequest,
-    ) -> AppResult<Workout> {
+    ) -> AppResult<Option<Workout>> {
         let workout = sqlx::query_as::<_, Workout>(
             r#"
             UPDATE workouts
@@ -182,6 +207,7 @@ impl WorkoutRepository {
                 is_completed = COALESCE($5, is_completed),
                 updated_at = NOW()
             WHERE id = $6
+              AND ($7::timestamptz IS NULL OR updated_at <= $7)
             RETURNING *
             "#,
         )
@@ -191,7 +217,8 @@ impl WorkoutRepository {
         .bind(&req.notes)
         .bind(req.is_completed)
         .bind(workout_id)
-        .fetch_one(&self.pool)
+        .bind(req.base_updated_at)
+        .fetch_optional(&self.pool)
         .await
         .map_err(|e| AppError::Internal(format!("Failed to update workout: {}", e)))?;
 
@@ -211,18 +238,22 @@ impl WorkoutRepository {
 
     // ==================== EXERCISES ====================
 
-    /// Create exercise
+    /// Create exercise, with the client's id if `req.id` is given.
+    ///
+    /// Returns `None` when an exercise with that id already exists (nothing is
+    /// inserted): the caller decides whether it is a replay or a conflict.
     pub async fn create_exercise(
         &self,
         workout_id: Uuid,
         req: &CreateExerciseRequest,
-    ) -> AppResult<Exercise> {
+    ) -> AppResult<Option<Exercise>> {
         let weight_unit = req.weight_unit.as_ref().map(|u| format!("{:?}", u).to_lowercase()).unwrap_or_else(|| "kg".to_string());
-        
+
         let exercise = sqlx::query_as::<_, Exercise>(
             r#"
-            INSERT INTO exercises (workout_id, exercise_name, sets, reps, weight, weight_unit, order_index, notes)
-            VALUES ($1, $2, $3, $4, $5, $6, COALESCE($7, 0), $8)
+            INSERT INTO exercises (id, workout_id, exercise_name, sets, reps, weight, weight_unit, order_index, notes)
+            VALUES (COALESCE($9, gen_random_uuid()), $1, $2, $3, $4, $5, $6, COALESCE($7, 0), $8)
+            ON CONFLICT (id) DO NOTHING
             RETURNING *
             "#,
         )
@@ -234,7 +265,8 @@ impl WorkoutRepository {
         .bind(&weight_unit)
         .bind(req.order_index)
         .bind(&req.notes)
-        .fetch_one(&self.pool)
+        .bind(req.id)
+        .fetch_optional(&self.pool)
         .await
         .map_err(|e| AppError::Internal(format!("Failed to create exercise: {}", e)))?;
 
@@ -267,12 +299,16 @@ impl WorkoutRepository {
         Ok(exercise)
     }
 
-    /// Update exercise
+    /// Update exercise.
+    ///
+    /// With `req.base_updated_at`, the update only happens if the exercise was not
+    /// changed after that version (checked in the same statement). Returns `None`
+    /// when the exercise does not exist or its version is newer than `base_updated_at`.
     pub async fn update_exercise(
         &self,
         exercise_id: Uuid,
         req: &UpdateExerciseRequest,
-    ) -> AppResult<Exercise> {
+    ) -> AppResult<Option<Exercise>> {
         let weight_unit = req.weight_unit.as_ref().map(|u| format!("{:?}", u).to_lowercase());
         
         let exercise = sqlx::query_as::<_, Exercise>(
@@ -288,6 +324,7 @@ impl WorkoutRepository {
                 is_completed = COALESCE($8, is_completed),
                 sets_data = COALESCE($9, sets_data)
             WHERE id = $10
+              AND ($11::timestamptz IS NULL OR updated_at <= $11)
             RETURNING *
             "#,
         )
@@ -302,7 +339,8 @@ impl WorkoutRepository {
         // Stored as JSONB, in the same camelCase shape as it was received.
         .bind(req.sets_data.as_ref().map(sqlx::types::Json))
         .bind(exercise_id)
-        .fetch_one(&self.pool)
+        .bind(req.base_updated_at)
+        .fetch_optional(&self.pool)
         .await
         .map_err(|e| AppError::Internal(format!("Failed to update exercise: {}", e)))?;
 

@@ -48,7 +48,8 @@ pub fn build_test_state_with_ai(pool: PgPool, ai_service_url: String, ai_timeout
             ai_service_url.clone(),
             ai_timeout,
             UserRepository::new(pool.clone()),
-            ProgramRepository::new(pool),
+            ProgramRepository::new(pool.clone()),
+            WorkoutRepository::new(pool),
         )
         .unwrap(),
     );

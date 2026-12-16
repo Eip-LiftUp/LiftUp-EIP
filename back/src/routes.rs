@@ -8,7 +8,7 @@ use crate::{
     handlers::{
         analysis::{analyze_video, get_supported_exercises, ai_health_check},
         health::health_check,
-        program::get_program,
+        program::{get_program, start_program_day},
         user::{create_user, get_user, login, update_user},
         workout::{
             create_workout, get_user_workouts, get_workout, update_workout, delete_workout,
@@ -39,6 +39,7 @@ use crate::{
 /// - `PATCH /users/:user_id/exercises/:exercise_id` → [`update_exercise`]
 /// - `DELETE /users/:user_id/exercises/:exercise_id` → [`delete_exercise`]
 /// - `GET  /workouts/program` → [`get_program`] (Bearer token required; ML engine with cache fallback)
+/// - `POST /workouts/program/:index/start` → [`start_program_day`] (Bearer token required; workout from a program day)
 ///
 /// `POST /ai/analyze` accepts bodies up to `max_upload_bytes` (video upload); every other
 /// route keeps Axum's default limit (2 MB).
@@ -72,6 +73,7 @@ pub fn build_router(
         .route("/users/:user_id/exercises/:exercise_id", patch(update_exercise).delete(delete_exercise))
         // Program route
         .route("/workouts/program", get(get_program))
+        .route("/workouts/program/:index/start", post(start_program_day))
         // AI Analysis routes (proxied to Python service)
         // `DefaultBodyLimit` is applied to this route only (the 2 MB default is too small for a video).
         .route(

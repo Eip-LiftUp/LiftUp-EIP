@@ -1,13 +1,39 @@
+use chrono::{DateTime, Utc};
 use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::{
     errors::{AppError, AppResult},
-    models::workout::{
-        CreateExerciseRequest, CreateWorkoutRequest, Exercise, UpdateExerciseRequest,
-        UpdateWorkoutRequest, Workout,
+    models::{
+        program::ProgramWorkout,
+        workout::{
+            CreateExerciseRequest, CreateWorkoutRequest, Exercise, UpdateExerciseRequest,
+            UpdateWorkoutRequest, WeightUnit, Workout,
+        },
     },
 };
+
+/// Maps an `INSERT INTO workouts` error: the only foreign key of `workouts` is
+/// `user_id → users(id)`, so a violation means the user does not exist (404, not 500).
+/// Checking in the same INSERT avoids a race with a concurrent user deletion.
+fn map_create_workout_error(e: sqlx::Error, user_id: Uuid) -> AppError {
+    let is_fk_violation = e
+        .as_database_error()
+        .is_some_and(|db_err| db_err.is_foreign_key_violation());
+    if is_fk_violation {
+        AppError::NotFound(format!("User with id '{user_id}' not found"))
+    } else {
+        AppError::Internal(format!("Failed to create workout: {e}"))
+    }
+}
+
+/// Value stored in `exercises.weight_unit` (`kg` or `lbs`).
+fn weight_unit_str(unit: &WeightUnit) -> &'static str {
+    match unit {
+        WeightUnit::Kg => "kg",
+        WeightUnit::Lbs => "lbs",
+    }
+}
 
 /// Repository for workout and exercise database operations
 pub struct WorkoutRepository {
@@ -45,21 +71,73 @@ impl WorkoutRepository {
         .bind(&req.notes)
         .fetch_one(&self.pool)
         .await
-        .map_err(|e| {
-            // The only foreign key of `workouts` is `user_id → users(id)`: a violation
-            // means the user does not exist, which is a 404 and not a server error.
-            // Checking in the same INSERT avoids a race with a concurrent user deletion.
-            let is_fk_violation = e
-                .as_database_error()
-                .is_some_and(|db_err| db_err.is_foreign_key_violation());
-            if is_fk_violation {
-                AppError::NotFound(format!("User with id '{user_id}' not found"))
-            } else {
-                AppError::Internal(format!("Failed to create workout: {e}"))
-            }
-        })?;
+        .map_err(|e| map_create_workout_error(e, user_id))?;
 
         Ok(workout)
+    }
+
+    /// Creates a workout pre-filled with the exercises of one program day.
+    ///
+    /// The workout keeps a reference to its program (`program_generated_at`,
+    /// `program_day_index`); it is dated today and not completed. The workout and
+    /// its exercises are inserted in one transaction: either all rows exist, or none.
+    /// Exercises keep the program order (`order_index` 0, 1, 2…).
+    ///
+    /// # Errors
+    /// Returns [`AppError::NotFound`] if `user_id` does not exist, and
+    /// [`AppError::Internal`] for any other database error.
+    pub async fn create_workout_from_program(
+        &self,
+        user_id: Uuid,
+        program_generated_at: DateTime<Utc>,
+        program_day_index: i32,
+        day: &ProgramWorkout,
+    ) -> AppResult<(Workout, Vec<Exercise>)> {
+        let internal = |e: sqlx::Error| AppError::Internal(format!("Failed to start program workout: {e}"));
+
+        // Dropping `tx` without `commit` (early return on error) rolls everything back.
+        let mut tx = self.pool.begin().await.map_err(internal)?;
+
+        let workout = sqlx::query_as::<_, Workout>(
+            r#"
+            INSERT INTO workouts (user_id, name, program_generated_at, program_day_index)
+            VALUES ($1, $2, $3, $4)
+            RETURNING *
+            "#,
+        )
+        .bind(user_id)
+        .bind(&day.name)
+        .bind(program_generated_at)
+        .bind(program_day_index)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(|e| map_create_workout_error(e, user_id))?;
+
+        let mut exercises = Vec::with_capacity(day.exercises.len());
+        for (order_index, exercise) in (0_i32..).zip(&day.exercises) {
+            let created = sqlx::query_as::<_, Exercise>(
+                r#"
+                INSERT INTO exercises (workout_id, exercise_name, sets, reps, weight, weight_unit, order_index)
+                VALUES ($1, $2, $3, $4, $5, $6, $7)
+                RETURNING *
+                "#,
+            )
+            .bind(workout.id)
+            .bind(&exercise.exercise_name)
+            .bind(exercise.sets)
+            .bind(exercise.reps)
+            .bind(exercise.weight)
+            .bind(weight_unit_str(&exercise.weight_unit))
+            .bind(order_index)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(internal)?;
+            exercises.push(created);
+        }
+
+        tx.commit().await.map_err(internal)?;
+
+        Ok((workout, exercises))
     }
 
     /// Get workout by ID

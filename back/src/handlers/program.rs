@@ -1,8 +1,17 @@
-//! Handler of `GET /workouts/program`.
+//! Handlers of `GET /workouts/program` and `POST /workouts/program/:index/start`.
 
-use axum::{extract::State, Json};
+use axum::{
+    extract::{Path, State},
+    http::StatusCode,
+    Json,
+};
 
-use crate::{auth::AuthUser, errors::AppResult, models::program::ProgramResponse, AppState};
+use crate::{
+    auth::AuthUser,
+    errors::AppResult,
+    models::{program::ProgramResponse, workout::WorkoutResponse},
+    AppState,
+};
 
 /// `GET /workouts/program`
 ///
@@ -23,4 +32,29 @@ pub async fn get_program(
 ) -> AppResult<Json<ProgramResponse>> {
     let program = state.program_service.get_program(user_id).await?;
     Ok(Json(program))
+}
+
+/// `POST /workouts/program/:index/start`
+///
+/// Creates a workout for the authenticated user, pre-filled with the exercises of
+/// day `index` (0-based: `workouts[index]` of `GET /workouts/program`). The program
+/// used is the last one returned to the user (the cached one); it is not regenerated.
+/// The workout keeps a reference to it (`programGeneratedAt`, `programDayIndex`).
+///
+/// # Responses
+/// - `201 Created` — a [`WorkoutResponse`] with its exercises.
+/// - `400 Bad Request` — `index` is not a non-negative integer (rejected by [`Path`]).
+/// - `401 Unauthorized` — missing or invalid Bearer token (rejected by [`AuthUser`]).
+/// - `404 Not Found` — the user has no program yet, or `index` is out of range.
+///
+/// # Errors
+/// Returns the [`crate::errors::AppError`] of the service, rendered as a JSON error.
+pub async fn start_program_day(
+    State(state): State<AppState>,
+    // Before `Path`: a request without a token gets 401, whatever the index.
+    AuthUser(user_id): AuthUser,
+    Path(index): Path<usize>,
+) -> AppResult<(StatusCode, Json<WorkoutResponse>)> {
+    let workout = state.program_service.start_program_day(user_id, index).await?;
+    Ok((StatusCode::CREATED, Json(workout)))
 }

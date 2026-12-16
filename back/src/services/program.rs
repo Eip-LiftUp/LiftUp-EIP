@@ -21,9 +21,9 @@ use crate::{
     models::{
         program::{ProgramExercise, ProgramResponse, ProgramSource, ProgramWorkout},
         user::User,
-        workout::WeightUnit,
+        workout::{WeightUnit, WorkoutResponse},
     },
-    repositories::{program::ProgramRepository, user::UserRepository},
+    repositories::{program::ProgramRepository, user::UserRepository, workout::WorkoutRepository},
 };
 
 /// Maximum time allowed to open the TCP connection to the ML engine.
@@ -117,6 +117,8 @@ pub struct ProgramService {
     ai_service_url: String,
     user_repository: UserRepository,
     program_repository: ProgramRepository,
+    /// Used to create a workout from a program day.
+    workout_repository: WorkoutRepository,
 }
 
 impl ProgramService {
@@ -132,13 +134,51 @@ impl ProgramService {
         timeout: Duration,
         user_repository: UserRepository,
         program_repository: ProgramRepository,
+        workout_repository: WorkoutRepository,
     ) -> anyhow::Result<Self> {
         let client = reqwest::Client::builder()
             .timeout(timeout)
             .connect_timeout(AI_CONNECT_TIMEOUT)
             .build()?;
 
-        Ok(Self { client, ai_service_url, user_repository, program_repository })
+        Ok(Self { client, ai_service_url, user_repository, program_repository, workout_repository })
+    }
+
+    /// Creates a workout pre-filled with the exercises of day `index` (0-based) of
+    /// the user's current program, i.e. `workouts[index]` of `GET /workouts/program`.
+    ///
+    /// The program is read from the cache, not regenerated: the ML engine could
+    /// return a different program than the one the user is looking at. The workout
+    /// keeps a reference to it (`programGeneratedAt`, `programDayIndex`).
+    ///
+    /// # Errors
+    /// - [`AppError::NotFound`] if the user has no program yet, if `index` is out of
+    ///   range, or if the user does not exist.
+    /// - [`AppError::Database`] / [`AppError::Internal`] if a query fails.
+    pub async fn start_program_day(&self, user_id: Uuid, index: usize) -> AppResult<WorkoutResponse> {
+        let program = self.cached_program(user_id).await?.ok_or_else(|| {
+            AppError::NotFound(
+                "No program found for this user: get one with GET /workouts/program first".to_string(),
+            )
+        })?;
+
+        let day = program.workouts.get(index).ok_or_else(|| {
+            AppError::NotFound(format!(
+                "Program day {index} not found (the program has {} days)",
+                program.workouts.len()
+            ))
+        })?;
+        // `index < workouts.len()`, which is small, so this never fails in practice.
+        let day_index = i32::try_from(index)
+            .map_err(|_| AppError::NotFound(format!("Program day {index} not found")))?;
+
+        let (workout, exercises) = self
+            .workout_repository
+            .create_workout_from_program(user_id, program.generated_at, day_index, day)
+            .await?;
+
+        tracing::info!(%user_id, workout_id = %workout.id, day_index, "workout started from program");
+        Ok(WorkoutResponse::new(workout, exercises))
     }
 
     /// Returns the program of a user: freshly generated, or cached if the ML engine fails.
@@ -214,34 +254,38 @@ impl ProgramService {
 
     /// Reads the cached program, used when the ML engine failed.
     ///
-    /// A cache row that no longer matches the current schema is treated as
-    /// "no cache": a 503 is better than a 500.
+    /// # Errors
+    /// [`AppError::ServiceUnavailable`] if there is no usable cache.
     async fn read_from_cache(&self, user_id: Uuid) -> AppResult<ProgramResponse> {
-        let unavailable = || {
+        self.cached_program(user_id).await?.ok_or_else(|| {
             AppError::ServiceUnavailable(
                 "Program generation is unavailable and no cached program exists".to_string(),
             )
-        };
+        })
+    }
 
-        let cached = self
-            .program_repository
-            .find_by_user(user_id)
-            .await?
-            .ok_or_else(unavailable)?;
+    /// Returns the cached program of a user (`source: cache`), or `None` if there is none.
+    ///
+    /// A cache row that no longer matches the current schema is treated as
+    /// "no cache": a 503 or a 404 is better than a 500.
+    async fn cached_program(&self, user_id: Uuid) -> AppResult<Option<ProgramResponse>> {
+        let Some(cached) = self.program_repository.find_by_user(user_id).await? else {
+            return Ok(None);
+        };
 
         // `from_value` takes ownership of the JSON, so no copy is made.
         let mut program: ProgramResponse = match serde_json::from_value(cached.program) {
             Ok(program) => program,
             Err(_) => {
                 tracing::warn!(%user_id, "cached program does not match the current schema");
-                return Err(unavailable());
+                return Ok(None);
             }
         };
 
         // The SQL column is the reliable date; the one inside the JSON is overwritten.
         program.generated_at = cached.generated_at;
         program.source = ProgramSource::Cache;
-        Ok(program)
+        Ok(Some(program))
     }
 }
 

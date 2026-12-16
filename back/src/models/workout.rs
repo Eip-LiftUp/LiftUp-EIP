@@ -31,6 +31,10 @@ pub struct Workout {
     pub is_completed: bool,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+    /// `generatedAt` of the program this workout was started from; `None` for a manual workout.
+    pub program_generated_at: Option<DateTime<Utc>>,
+    /// 0-based index of the program day this workout was started from; `None` for a manual workout.
+    pub program_day_index: Option<i32>,
 }
 
 /// Exercise entity from database
@@ -129,6 +133,30 @@ pub struct WorkoutResponse {
     pub exercises: Vec<ExerciseResponse>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+    /// `generatedAt` of the program this workout was started from (`null` for a manual workout).
+    pub program_generated_at: Option<DateTime<Utc>>,
+    /// 0-based index of the program day this workout was started from (`null` for a manual workout).
+    pub program_day_index: Option<i32>,
+}
+
+impl WorkoutResponse {
+    /// Builds the response of a workout and its exercises.
+    pub fn new(workout: Workout, exercises: Vec<Exercise>) -> Self {
+        Self {
+            id: workout.id,
+            user_id: workout.user_id,
+            name: workout.name,
+            workout_date: workout.workout_date.to_string(),
+            duration_minutes: workout.duration_minutes,
+            notes: workout.notes,
+            is_completed: workout.is_completed,
+            exercises: exercises.into_iter().map(ExerciseResponse::from).collect(),
+            created_at: workout.created_at,
+            updated_at: workout.updated_at,
+            program_generated_at: workout.program_generated_at,
+            program_day_index: workout.program_day_index,
+        }
+    }
 }
 
 /// Response for a single exercise

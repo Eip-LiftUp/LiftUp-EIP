@@ -6,6 +6,7 @@ use crate::{
     errors::{AppError, AppResult},
     models::{
         program::ProgramWorkout,
+        stats::StatsRow,
         workout::{
             CreateExerciseRequest, CreateWorkoutRequest, Exercise, UpdateExerciseRequest,
             UpdateWorkoutRequest, WeightUnit, Workout,
@@ -199,6 +200,30 @@ impl WorkoutRepository {
         .map_err(|e| AppError::Internal(format!("Failed to fetch workouts: {}", e)))?;
 
         Ok(workouts)
+    }
+
+    /// Every exercise of the completed workouts of a user, oldest workout first,
+    /// for the statistics. A completed workout without exercises gives one row
+    /// whose exercise fields are all `NULL` (it still counts as a workout).
+    pub async fn find_completed_stats_rows(&self, user_id: Uuid) -> AppResult<Vec<StatsRow>> {
+        let rows = sqlx::query_as::<_, StatsRow>(
+            r#"
+            SELECT w.id AS workout_id, w.workout_date,
+                   e.exercise_name, e.catalog_id, c.name AS catalog_name,
+                   e.sets, e.reps, e.weight, e.weight_unit, e.sets_data
+            FROM workouts AS w
+            LEFT JOIN exercises AS e ON e.workout_id = w.id
+            LEFT JOIN exercise_catalog AS c ON c.id = e.catalog_id
+            WHERE w.user_id = $1 AND w.is_completed
+            ORDER BY w.workout_date, w.created_at, w.id, e.order_index, e.created_at
+            "#,
+        )
+        .bind(user_id)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| AppError::Internal(format!("Failed to fetch stats rows: {e}")))?;
+
+        Ok(rows)
     }
 
     /// Update workout.

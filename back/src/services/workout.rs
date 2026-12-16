@@ -4,11 +4,15 @@ use validator::Validate;
 
 use crate::{
     errors::{AppError, AppResult},
-    models::workout::{
-        CreateExerciseRequest, CreateWorkoutRequest, UpdateExerciseRequest,
-        UpdateWorkoutRequest, WorkoutResponse, ExerciseResponse,
+    models::{
+        stats::{StatsQuery, UserStats, DEFAULT_WEEKS},
+        workout::{
+            CreateExerciseRequest, CreateWorkoutRequest, UpdateExerciseRequest,
+            UpdateWorkoutRequest, WorkoutResponse, ExerciseResponse,
+        },
     },
     repositories::workout::WorkoutRepository,
+    services::stats::compute_stats,
 };
 
 /// Result of a creation that may be a replay (offline sync with a client id).
@@ -130,6 +134,20 @@ impl WorkoutService {
         }
 
         Ok(responses)
+    }
+
+    /// Statistics of a user (see [`compute_stats`]): weekly volume, personal records,
+    /// streak and number of completed workouts.
+    ///
+    /// # Errors
+    /// - [`AppError::Validation`] if `weeks` is out of range.
+    /// - [`AppError::Internal`] if the query fails.
+    pub async fn get_stats(&self, user_id: Uuid, query: StatsQuery) -> AppResult<UserStats> {
+        query.validate().map_err(|e| AppError::Validation(e.to_string()))?;
+
+        let today = query.today.unwrap_or_else(|| Utc::now().date_naive());
+        let rows = self.repository.find_completed_stats_rows(user_id).await?;
+        Ok(compute_stats(&rows, today, query.weeks.unwrap_or(DEFAULT_WEEKS)))
     }
 
     /// Update workout.

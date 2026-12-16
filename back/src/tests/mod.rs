@@ -16,6 +16,7 @@ mod http;
 mod program_endpoint;
 mod program_repository;
 mod program_start;
+mod stats;
 mod sync_support;
 mod user_service;
 mod workout_service;

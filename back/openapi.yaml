@@ -62,6 +62,50 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
               example:
                 error: Program generation is unavailable and no cached program exists
+  /workouts/program/{index}/start:
+    post:
+      summary: Start a workout from a day of the program
+      description: |
+        Creates a workout for the authenticated user, pre-filled with the
+        exercises of day `index` of their program (`workouts[index]` of
+        `GET /workouts/program`, 0-based), in the same order. The workout is
+        dated today and not completed; it can then be tracked with the usual
+        workout and exercise routes.
+
+        The program used is the last one returned by `GET /workouts/program`
+        (the cached one): it is not regenerated, so the workout matches what the
+        user saw. The workout keeps a reference to it: `programGeneratedAt`
+        (the program's `generatedAt`) and `programDayIndex`.
+      operationId: startProgramDay
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: index
+          in: path
+          required: true
+          description: 0-based index of the program day (`workouts[index]`).
+          schema:
+            type: integer
+            minimum: 0
+      responses:
+        '201':
+          description: The created workout with its exercises.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkoutResponse'
+        '400':
+          description: "`index` is not a non-negative integer (plain-text body from Axum)."
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: The user has no program yet, or `index` is out of range.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: Program day 7 not found (the program has 3 days)
   /health:
     get:
       summary: Liveness check
@@ -964,6 +1008,20 @@ components:
         updatedAt:
           type: string
           format: date-time
+        programGeneratedAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: |
+            `generatedAt` of the program this workout was started from
+            (`POST /workouts/program/{index}/start`); `null` for a manual workout.
+        programDayIndex:
+          type: integer
+          minimum: 0
+          nullable: true
+          description: |
+            0-based index of the program day this workout was started from;
+            `null` for a manual workout.
     ExerciseResponse:
       type: object
       required: [id, workoutId, exerciseName, sets, reps, weightUnit, orderIndex, isCompleted, createdAt]

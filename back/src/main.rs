@@ -77,6 +77,7 @@ async fn main() -> anyhow::Result<()> {
         Duration::from_secs(config.ai_timeout_secs),
         UserRepository::new(pool.clone()),
         ProgramRepository::new(pool.clone()),
+        WorkoutRepository::new(pool.clone()),
     )?);
 
     // Built once: a client keeps a connection pool, so it must not be created per request.

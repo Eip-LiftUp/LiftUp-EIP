@@ -40,18 +40,7 @@ impl WorkoutService {
 
         tracing::info!("Workout created: {} for user {}", workout.name, user_id);
 
-        Ok(WorkoutResponse {
-            id: workout.id,
-            user_id: workout.user_id,
-            name: workout.name,
-            workout_date: workout.workout_date.to_string(),
-            duration_minutes: workout.duration_minutes,
-            notes: workout.notes,
-            is_completed: workout.is_completed,
-            exercises: exercises.into_iter().map(ExerciseResponse::from).collect(),
-            created_at: workout.created_at,
-            updated_at: workout.updated_at,
-        })
+        Ok(WorkoutResponse::new(workout, exercises))
     }
 
     /// Get workout by ID with exercises
@@ -70,18 +59,7 @@ impl WorkoutService {
         // Get exercises
         let exercises = self.repository.find_exercises_by_workout(workout_id).await?;
 
-        Ok(WorkoutResponse {
-            id: workout.id,
-            user_id: workout.user_id,
-            name: workout.name,
-            workout_date: workout.workout_date.to_string(),
-            duration_minutes: workout.duration_minutes,
-            notes: workout.notes,
-            is_completed: workout.is_completed,
-            exercises: exercises.into_iter().map(ExerciseResponse::from).collect(),
-            created_at: workout.created_at,
-            updated_at: workout.updated_at,
-        })
+        Ok(WorkoutResponse::new(workout, exercises))
     }
 
     /// Get all workouts for a user
@@ -91,18 +69,7 @@ impl WorkoutService {
         let mut responses = Vec::new();
         for workout in workouts {
             let exercises = self.repository.find_exercises_by_workout(workout.id).await?;
-            responses.push(WorkoutResponse {
-                id: workout.id,
-                user_id: workout.user_id,
-                name: workout.name,
-                workout_date: workout.workout_date.to_string(),
-                duration_minutes: workout.duration_minutes,
-                notes: workout.notes,
-                is_completed: workout.is_completed,
-                exercises: exercises.into_iter().map(ExerciseResponse::from).collect(),
-                created_at: workout.created_at,
-                updated_at: workout.updated_at,
-            });
+            responses.push(WorkoutResponse::new(workout, exercises));
         }
 
         Ok(responses)
@@ -138,18 +105,7 @@ impl WorkoutService {
 
         tracing::info!("Workout updated: {} by user {}", workout_id, user_id);
 
-        Ok(WorkoutResponse {
-            id: workout.id,
-            user_id: workout.user_id,
-            name: workout.name,
-            workout_date: workout.workout_date.to_string(),
-            duration_minutes: workout.duration_minutes,
-            notes: workout.notes,
-            is_completed: workout.is_completed,
-            exercises: exercises.into_iter().map(ExerciseResponse::from).collect(),
-            created_at: workout.created_at,
-            updated_at: workout.updated_at,
-        })
+        Ok(WorkoutResponse::new(workout, exercises))
     }
 
     /// Delete workout

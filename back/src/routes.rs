@@ -10,6 +10,7 @@ use crate::{
         exercise_catalog::list_exercises,
         health::health_check,
         program::{get_program, start_program_day},
+        stats::get_user_stats,
         user::{create_user, get_user, login, update_user},
         workout::{
             create_workout, get_user_workouts, get_workout, update_workout, delete_workout,
@@ -41,6 +42,7 @@ use crate::{
 /// - `DELETE /users/:user_id/exercises/:exercise_id` → [`delete_exercise`]
 /// - `GET  /users/:user_id/analyses` → [`get_user_analyses`] (paginated history of the video analyses)
 /// - `GET  /exercises` → [`list_exercises`] (exercise catalog with muscle groups)
+/// - `GET  /users/:user_id/stats` → [`get_user_stats`] (weekly volume, records, streak, workout count)
 /// - `GET  /workouts/program` → [`get_program`] (Bearer token required; ML engine with cache fallback)
 /// - `POST /workouts/program/:index/start` → [`start_program_day`] (Bearer token required; workout from a program day)
 ///
@@ -85,6 +87,7 @@ pub fn build_router(
         )
         .route("/users/:user_id/analyses", get(get_user_analyses))
         .route("/exercises", get(list_exercises))
+        .route("/users/:user_id/stats", get(get_user_stats))
         .route("/ai/exercises", get(get_supported_exercises))
         .route("/ai/health", get(ai_health_check))
         .with_state(state))

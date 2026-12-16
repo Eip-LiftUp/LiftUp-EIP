@@ -2,7 +2,7 @@ use validator::Validate;
 
 use crate::{
     errors::{AppError, AppResult},
-    models::user::{CreateUserRequest, User, LoginRequest, UpdateUserRequest},
+    models::user::{normalize_email, CreateUserRequest, User, LoginRequest, UpdateUserRequest},
     repositories::user::UserRepository,
 };
 
@@ -17,7 +17,12 @@ impl UserService {
     }
 
     /// Validate the request, check for duplicates, then persist the new user.
-    pub async fn create_user(&self, req: CreateUserRequest) -> AppResult<User> {
+    ///
+    /// The email is normalized first (trim + lowercase): `Alice@x.com` and
+    /// `alice@x.com` are the same account.
+    pub async fn create_user(&self, mut req: CreateUserRequest) -> AppResult<User> {
+        req.email = normalize_email(&req.email);
+
         // 1. Validate input fields via the `validator` crate
         req.validate()
             .map_err(|e| AppError::Validation(e.to_string()))?;
@@ -42,7 +47,11 @@ impl UserService {
     }
 
     /// Authenticate a user by email and password.
-    pub async fn login(&self, req: LoginRequest) -> AppResult<User> {
+    ///
+    /// The email is normalized like at registration, so its case does not matter.
+    pub async fn login(&self, mut req: LoginRequest) -> AppResult<User> {
+        req.email = normalize_email(&req.email);
+
         // 1. Validate input
         req.validate()
             .map_err(|e| AppError::Validation(e.to_string()))?;

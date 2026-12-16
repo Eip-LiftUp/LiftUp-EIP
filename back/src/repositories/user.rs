@@ -17,10 +17,11 @@ impl UserRepository {
         Self { pool }
     }
 
-    /// Check whether an email address already exists in the database.
+    /// Check whether an email address already exists in the database, ignoring case.
     pub async fn email_exists(&self, email: &str) -> AppResult<bool> {
+        // `LOWER(email)` uses the unique index `users_email_lower_key`.
         let row = sqlx::query_scalar::<_, bool>(
-            "SELECT EXISTS(SELECT 1 FROM users WHERE email = $1)",
+            "SELECT EXISTS(SELECT 1 FROM users WHERE LOWER(email) = LOWER($1))",
         )
         .bind(email)
         .fetch_one(&self.pool)
@@ -72,9 +73,9 @@ impl UserRepository {
         .fetch_one(&self.pool)
         .await
         .map_err(|e| {
-            // 23505 = unique_violation. The only unique column of `users` is the
-            // email, so this is the race lost against a concurrent registration
-            // (`email_exists` said "free" for both requests).
+            // 23505 = unique_violation. The only unique keys of `users` are on the
+            // email (`email` and `LOWER(email)`), so this is the race lost against a
+            // concurrent registration (`email_exists` said "free" for both requests).
             if let Some(db_error) = e.as_database_error() {
                 if db_error.code().as_deref() == Some("23505") {
                     return AppError::Conflict("Email is already registered.".to_string());
@@ -97,9 +98,10 @@ impl UserRepository {
         Ok(user)
     }
 
-    /// Fetch a user by email address.
+    /// Fetch a user by email address, ignoring case.
     pub async fn find_by_email(&self, email: &str) -> AppResult<Option<User>> {
-        let user = sqlx::query_as::<_, User>("SELECT * FROM users WHERE email = $1")
+        // `LOWER(email)` uses the unique index `users_email_lower_key`.
+        let user = sqlx::query_as::<_, User>("SELECT * FROM users WHERE LOWER(email) = LOWER($1)")
             .bind(email)
             .fetch_optional(&self.pool)
             .await?;

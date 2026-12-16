@@ -2,17 +2,25 @@
 //!
 //! Proxies video analysis requests to the Python AI service.
 //! This allows the Flutter app to use the Rust backend as a single entry point.
+//! Every successful analysis is stored (`analyses` table) and can be listed with
+//! `GET /users/:user_id/analyses`.
 
 use axum::{
-    extract::{Query, State},
+    extract::{Path, Query, State},
     http::StatusCode,
     response::Json,
 };
 use axum_extra::extract::Multipart;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use uuid::Uuid;
 
-use crate::{auth::AuthUser, AppState};
+use crate::{
+    auth::AuthUser,
+    errors::AppResult,
+    models::analysis::{AnalysesPage, AnalysesQuery, NewAnalysis},
+    AppState,
+};
 
 /// Query parameters for video analysis
 #[derive(Debug, Deserialize)]
@@ -115,8 +123,10 @@ fn multipart_error_response(
 ///
 /// The body is limited to `MAX_UPLOAD_MB` (`413` above). Errors sent to the client are
 /// generic (`detail` never contains the AI service URL); the real cause is logged.
+///
+/// A successful analysis is stored for the authenticated user (see [`store_analysis`]).
 pub async fn analyze_video(
-    _auth: AuthUser,
+    AuthUser(user_id): AuthUser,
     State(state): State<AppState>,
     Query(query): Query<AnalyzeQuery>,
     mut multipart: Multipart,
@@ -168,9 +178,10 @@ pub async fn analyze_video(
         }
     }
 
-    // Add exercise type if provided
-    if let Some(exercise_type) = query.exercise_type {
-        form = form.text("exercise_type", exercise_type);
+    // Add exercise type if provided (kept to be stored with the analysis)
+    let requested_exercise = query.exercise_type;
+    if let Some(exercise_type) = &requested_exercise {
+        form = form.text("exercise_type", exercise_type.clone());
     }
 
     // Send request to AI service
@@ -197,6 +208,7 @@ pub async fn analyze_video(
             tracing::error!("Failed to parse AI response: {}", e);
             internal_error("Failed to parse AI response")
         })?;
+        store_analysis(&state, user_id, requested_exercise, &analysis).await;
         Ok(Json(analysis))
     } else {
         let status = response.status();
@@ -211,6 +223,60 @@ pub async fn analyze_video(
             }),
         ))
     }
+}
+
+/// Stores a successful analysis in the history of `user_id`.
+///
+/// A failure is only logged: the analysis took a while to compute, so the user
+/// still gets it even if it could not be saved.
+async fn store_analysis(
+    state: &AppState,
+    user_id: Uuid,
+    requested_exercise: Option<String>,
+    analysis: &AnalysisResponse,
+) {
+    let result = match serde_json::to_value(analysis) {
+        Ok(result) => result,
+        Err(error) => {
+            tracing::error!(%user_id, %error, "could not serialize the analysis to store it");
+            return;
+        }
+    };
+    let new_analysis = NewAnalysis {
+        exercise: analysis.detected_exercise.clone(),
+        requested_exercise,
+        quality_score: analysis.quality_score,
+        result,
+    };
+    if let Err(error) = state.analysis_service.record(user_id, new_analysis).await {
+        tracing::error!(%user_id, %error, "could not store the analysis");
+    }
+}
+
+/// `GET /users/:user_id/analyses`
+///
+/// History of the video analyses of a user, newest first, paginated.
+///
+/// # Query parameters
+/// - `page` — page number, from 1 (default 1).
+/// - `pageSize` — analyses per page, from 1 to 100 (default 20).
+/// - `exercise` — only the analyses of this exercise (as detected by the AI service).
+///
+/// # Responses
+/// - `200 OK` — an [`AnalysesPage`].
+/// - `400 Bad Request` — a query parameter is not a number (rejected by [`Query`]).
+/// - `401 Unauthorized` — missing or invalid Bearer token.
+/// - `403 Forbidden` — the path user id is not the token's user.
+/// - `422 Unprocessable Entity` — `page` or `pageSize` out of range.
+pub async fn get_user_analyses(
+    auth: AuthUser,
+    State(state): State<AppState>,
+    Path(user_id): Path<Uuid>,
+    Query(query): Query<AnalysesQuery>,
+) -> AppResult<Json<AnalysesPage>> {
+    auth.ensure_user(user_id)?;
+    let page = state.analysis_service.list(user_id, query).await?;
+    Ok(Json(page))
 }
 
 /// Get supported exercises from the AI service

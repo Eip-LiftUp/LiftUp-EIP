@@ -19,9 +19,11 @@ mod tests;
 
 use config::{Config, JwtConfig};
 use cors::build_cors_layer;
+use repositories::analysis::AnalysisRepository;
 use repositories::program::ProgramRepository;
 use repositories::user::UserRepository;
 use repositories::workout::WorkoutRepository;
+use services::analysis::AnalysisService;
 use services::program::ProgramService;
 use services::user::UserService;
 use services::workout::WorkoutService;
@@ -35,6 +37,8 @@ pub struct AppState {
     pub workout_service: Arc<WorkoutService>,
     /// Builds programs through the ML engine, with a cache fallback.
     pub program_service: Arc<ProgramService>,
+    /// Stores the results of `POST /ai/analyze` and serves the history.
+    pub analysis_service: Arc<AnalysisService>,
     /// Base URL of the AI service (same `AI_SERVICE_URL` as `ProgramService`).
     pub ai_service_url: Arc<String>,
     /// HTTP client of the video analysis proxy, with its own long timeout
@@ -80,6 +84,8 @@ async fn main() -> anyhow::Result<()> {
         WorkoutRepository::new(pool.clone()),
     )?);
 
+    let analysis_service = Arc::new(AnalysisService::new(AnalysisRepository::new(pool.clone())));
+
     // Built once: a client keeps a connection pool, so it must not be created per request.
     // A separate client from ProgramService: its 5 s timeout is too short for a video upload.
     let analysis_client = reqwest::Client::builder()
@@ -94,6 +100,7 @@ async fn main() -> anyhow::Result<()> {
         user_service,
         workout_service,
         program_service,
+        analysis_service,
         ai_service_url: Arc::new(config.ai_service_url.clone()),
         analysis_client,
     };

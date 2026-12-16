@@ -1,7 +1,8 @@
 # Ligne éditoriale et calendrier de communication — LiftUp
 
-> **Statut : proposition à valider par l'équipe.**  
-> Période proposée : du 26 octobre au 7 décembre 2026.
+> **Statut : aligné sur la roadmap v2 (23 novembre 2026). Porteur : Raphaël.**  
+> Période proposée : de décembre 2026 à fin mai 2027. Le calendrier détaillé du §5 (26 octobre – 7 décembre 2026) est celui de la version 1 ; il sert de modèle de rythme et doit être reprogrammé sur la période décembre – mai (bêta mi-mars à fin mai 2027).  
+> Canaux : Instagram et TikTok. Plancher de la track : 2 publications par mois et par canal minimum, sans mois blanc.
 
 ## 1. Objectif de communication
 
@@ -68,7 +69,7 @@ La durée de 15 à 45 secondes est une hypothèse éditoriale de départ, pas un
 
 ## 5. Calendrier éditorial proposé
 
-Cadence de départ : **2 Reels + 1 carrousel par semaine**, complétés par 2 à 4 séquences de Stories par semaine. Cette cadence est conçue pour rester réaliste pour une équipe étudiante ; elle doit être réduite si elle nuit au développement ou à la qualité des tests.
+Cadence de départ (objectif Instagram, dès décembre) : **2 Reels + 1 carrousel par semaine**, complétés par 2 à 4 séquences de Stories par semaine. Cette cadence est conçue pour rester réaliste pour une équipe étudiante ; elle doit être réduite si elle nuit au développement ou à la qualité des tests.
 
 | Date proposée | Format | Sujet / accroche | Appel à l'action | Objectif |
 |---|---|---|---|---|
@@ -92,18 +93,18 @@ Cadence de départ : **2 Reels + 1 carrousel par semaine**, complétés par 2 à
 | Ven. 4 déc. | Stories | Dernier rappel pour envoyer les retours | Remplir le questionnaire | Clôture |
 | Lun. 7 déc. | Publication / Stories | Restitution : bilan de la bêta, chiffres validés et prochaines étapes | Suivre les mises à jour | Transparence |
 
-**À noter :** les dates sont proposées pour organiser le travail. Si la bêta n'est pas techniquement prête le 16 novembre, il faut déplacer le calendrier plutôt que communiquer une date non tenue.
+**À noter :** les dates sont proposées pour organiser le travail. Si la bêta n'est pas techniquement prête à sa date d'ouverture (mi-mars 2027), il faut déplacer le calendrier plutôt que communiquer une date non tenue.
 
 ## 6. Recrutement des bêta-testeurs
 
 ### Objectif
-Recruter **10 à 15 candidats qualifiés** pour viser **8 à 12 testeurs actifs**, selon la capacité de suivi de l'équipe. Ce sont des objectifs opérationnels initiaux, pas une estimation statistique de la population.
+Recruter **20 testeurs d'ici fin mars 2027, dont un noyau actif de 10**, selon la capacité de suivi de l'équipe. Ce sont des objectifs opérationnels initiaux, pas une estimation statistique de la population.
 
 ### Canaux de recrutement
 - Stories et publications Instagram.
 - Réseaux personnels et étudiants de l'équipe.
 - Communautés sportives où la publication de demandes de test est autorisée.
-- LinkedIn pour mobiliser des contacts du projet et de l'école.
+- TikTok et le serveur Discord LiftUp.
 
 ### Formulaire de candidature
 Recueillir uniquement les informations nécessaires :
